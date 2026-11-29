@@ -31,7 +31,7 @@ import { PreferencesStore } from './preferences-store';
 import { closeContents } from './close-contents';
 import { groupMetrics, summarizeMetrics, type DiagnosticsBaseline } from './diagnostics';
 import { canReadHunt, classifyLoadFailure, classifyLoadRejection, isMainFrameLoading, offlineRetryDelay, statusChanged } from './session-status';
-import { audioMuted, mergeDisableFeatures, startupPlan, windowChrome } from './performance';
+import { audioMuted, MEMORY_CHECK_MS, mergeDisableFeatures, overMemory, startupPlan, windowChrome } from './performance';
 import { isExpandShortcut, isSideShortcut, shortcutFocus, shortcutIndex } from './workspace-shortcuts';
 import { acquireSingleInstance } from './single-instance';
 import { dangerousSwitches, restrictUserData } from './hardening';
@@ -840,6 +840,19 @@ if (primary) app.whenReady().then(() => {
     return {sampledAt:new Date().toISOString(), ...groupMetrics(metrics.list,pids,window.webContents.getOSProcessId(),metrics.first)};
   };
   ipcMain.handle('diagnostics:processes', event => invoke(event, processesSample));
+  // Guarda de memória (ver performance.ts): conta acima do limite é recarregada antes que o OOM derrube o app inteiro.
+  const memoryTimer = setInterval(() => {
+    try {
+      const pids = new Map<string, number | null>();
+      for (const [id,view] of views) { try { if (!view.webContents.isDestroyed()) pids.set(id,view.webContents.getOSProcessId()); } catch { /* sem processo */ } }
+      for (const id of overMemory(readMetrics().list,pids)) {
+        if (resetting.has(id) || accountLock.busy(id)) continue; // Loja/Market em andamento: confere no próximo ciclo
+        reloadAccount(id);
+        notifyPc('PokéHub', `${store.list().find(profile => profile.id === id)?.label ?? 'Uma conta'} passou de 2 GB de memória e foi recarregada.`);
+      }
+    } catch { console.error('Falha ao conferir a memória das contas.'); }
+  },MEMORY_CHECK_MS);
+  app.on('before-quit', () => clearInterval(memoryTimer));
   ipcMain.handle('session:states', event => invoke(event, () => Object.fromEntries(states)));
   ipcMain.handle('workspace:auto-focus', event => invoke(event, () => autoFocused));
   window.on('resize', arrangeSoon);

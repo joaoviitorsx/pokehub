@@ -69,6 +69,15 @@ const withTimeout = <T>(promise: Promise<T>, ms = SCRIPT_TIMEOUT_MS) => {
   return Promise.race([promise,new Promise<never>((_resolve,reject) => { timer = setTimeout(() => reject(new Error('timeout')),ms); })]).finally(() => clearTimeout(timer));
 };
 const run = (contents: WebContents, code: string) => withTimeout(contents.executeJavaScriptInIsolatedWorld(999,[{code}]) as Promise<unknown>);
+/** O `Network.enable` existe só para o limite de banda: sem buffers, o inspector não guarda no renderer os corpos das respostas (o padrão retinha ~200 MB de vídeo por janela, medido). */
+export const NETWORK_NO_BUFFER = {maxTotalBufferSize:0, maxResourceBufferSize:0};
+/** Limita a banda (kbps) ou, com `null`, solta o debugger: o limite sai junto e para o fluxo de eventos de rede (um por pedaço de vídeo) para o processo principal. */
+export async function setBandwidth(dbg: Pick<Electron.Debugger, 'isAttached' | 'attach' | 'detach' | 'sendCommand'>, kbps: number | null): Promise<void> {
+  if (kbps === null) { if (dbg.isAttached()) dbg.detach(); return; }
+  if (!dbg.isAttached()) dbg.attach('1.3');
+  await dbg.sendCommand('Network.enable', NETWORK_NO_BUFFER);
+  await dbg.sendCommand('Network.emulateNetworkConditions', {offline:false, latency:0, downloadThroughput:kbps * 1000 / 8, uploadThroughput:-1});
+}
 
 export function createTwitchService(deps: TwitchDeps) {
   const spec = deps.platform;
@@ -196,9 +205,7 @@ export function createTwitchService(deps: TwitchDeps) {
     const want = !runner.win.isVisible() && (p?.playing === true || runner.kbps !== spec.throttleKbps && p?.live === true);
     if (want === runner.throttled) return;
     try {
-      if (!contents.debugger.isAttached()) contents.debugger.attach('1.3');
-      await contents.debugger.sendCommand('Network.enable');
-      await contents.debugger.sendCommand('Network.emulateNetworkConditions', {offline:false, latency:0, downloadThroughput: want ? runner.kbps * 1000 / 8 : -1, uploadThroughput:-1});
+      await setBandwidth(contents.debugger, want ? runner.kbps : null);
       runner.throttled = want;
     } catch { /* DevTools aberto ou janela fechando: segue sem limite */ }
   }
