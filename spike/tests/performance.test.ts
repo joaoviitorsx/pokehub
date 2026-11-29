@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioMuted, mergeDisableFeatures, startupPlan, windowChrome } from '../electron/performance';
+import { audioMuted, MEMORY_LIMIT_KB, mergeDisableFeatures, overMemory, startupPlan, windowChrome } from '../electron/performance';
 import { groupMetrics } from '../electron/diagnostics';
 import { isMainFrameLoading, statusChanged } from '../electron/session-status';
 
@@ -9,6 +9,14 @@ describe('início escalonado', () => {
     expect(startupPlan(['a','b'],null)).toEqual([{id:'a',delay:0},{id:'b',delay:2500}]);
     expect(startupPlan(['a','b'],'fora')[0]).toEqual({id:'a',delay:0});
     expect(startupPlan([],null)).toEqual([]);
+  });
+});
+describe('guarda de memória', () => {
+  it('aponta só as contas cujo renderer passou do limite', () => {
+    const metrics = [{pid:10, memory:{workingSetSize:MEMORY_LIMIT_KB + 1}}, {pid:11, memory:{workingSetSize:MEMORY_LIMIT_KB}}, {pid:12}];
+    expect(overMemory(metrics,new Map([['a',10],['b',11],['c',12],['d',null],['e',99]]))).toEqual(['a']);
+    expect(overMemory(metrics,new Map([['a',10]]),MEMORY_LIMIT_KB * 2)).toEqual([]);
+    expect(MEMORY_LIMIT_KB).toBe(2 * 1024 * 1024); // 2 GB em KB (unidade do getAppMetrics)
   });
 });
 describe('áudio, flags e janela', () => {

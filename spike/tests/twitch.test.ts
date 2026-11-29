@@ -7,6 +7,7 @@ import { TwitchStore } from '../electron/twitch-store';
 import { ProfileStore } from '../electron/profile-store';
 import { partitionPath, TWITCH_PREFIX, PARTITIONS_DIR } from '../electron/partition-wipe';
 import { twitchPartitionFor } from '../electron/partition';
+import { NETWORK_NO_BUFFER, setBandwidth } from '../electron/twitch';
 
 const A = '00000000-0000-4000-8000-000000000001';
 const probe = (over: Partial<TwitchProbe> = {}): TwitchProbe => ({live:true, playing:true, paused:false, balance:'1.234', claimable:false, gate:false, loggedOut:false, user:null, ...over});
@@ -77,6 +78,25 @@ describe('leitura da página e estado', () => {
   it('lê mais rápido enquanto abre e devagar fora do ar', () => {
     expect(probeDelay('starting')).toBeLessThan(probeDelay('watching'));
     expect(probeDelay('watching')).toBeLessThan(probeDelay('offline'));
+  });
+});
+
+describe('limite de banda (debugger da janela escondida)', () => {
+  const fake = (attached = false) => {
+    const calls: unknown[][] = [];
+    return {calls, dbg: {isAttached: () => attached, attach: (v?: string) => { attached = true; calls.push(['attach', v]); }, detach: () => { attached = false; calls.push(['detach']); }, sendCommand: async (method: string, params?: object) => { calls.push([method, params]); return {}; }}};
+  };
+  it('liga o limite sem buffers do inspector (não retém o vídeo no renderer)', async () => {
+    const {calls, dbg} = fake();
+    await setBandwidth(dbg, 750);
+    expect(NETWORK_NO_BUFFER).toEqual({maxTotalBufferSize: 0, maxResourceBufferSize: 0});
+    expect(calls).toEqual([['attach', '1.3'], ['Network.enable', NETWORK_NO_BUFFER], ['Network.emulateNetworkConditions', {offline: false, latency: 0, downloadThroughput: 93_750, uploadThroughput: -1}]]);
+  });
+  it('sem limite solta o debugger (para o fluxo de eventos de rede); solto, não faz nada', async () => {
+    const on = fake(true); await setBandwidth(on.dbg, null);
+    expect(on.calls).toEqual([['detach']]);
+    const off = fake(false); await setBandwidth(off.dbg, null);
+    expect(off.calls).toEqual([]);
   });
 });
 
