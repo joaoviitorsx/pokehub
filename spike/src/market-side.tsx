@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { rankDeals, type MarketCurrency, type MarketFocus, type MarketListing, type MarketScan } from '../domain/market';
+import { rankDeals, type FichaResumo, type MarketCurrency, type MarketFocus, type MarketListing, type MarketScan } from '../domain/market';
 import { accumulate, accumulated, listingKey, sessionKey, sessionStats, type MarketAccumulator, type MarketProgress } from '../domain/market-session';
 import { huntFetchable } from './hunt-queue';
 import { Icon, icons } from './icons';
@@ -19,6 +19,7 @@ const dec = (value: number) => value.toLocaleString('pt-BR', {minimumFractionDig
 const coin = (currency: MarketListing['currency']) => currency === 'orb' ? 'Gemas' : currency === 'gold' ? 'Coins' : '';
 const smartText = (smart: NonNullable<MarketListing['smart']>) => smart.pct === null ? smart.label : `${smart.pct > 0 ? '+' : '−'}${Math.abs(smart.pct).toLocaleString('pt-BR', {maximumFractionDigits: 1})}%`;
 
+const IV_ROT: [keyof FichaResumo['ivs'], string][] = [['hp', 'HP'], ['atk', 'ATK'], ['def', 'DEF'], ['spAtk', 'SP.ATK'], ['spDef', 'SP.DEF'], ['spd', 'SPD']];
 // Faixa da barra de pontuação (verde/amarelo/vermelho, como a barra de vida do jogo) e raridade da potência.
 const tier = (score: number) => score >= 66 ? 'alto' : score >= 33 ? 'medio' : 'baixo';
 const progressOf = (progress: MarketProgress | null) => progress && progress.page != null && progress.pages ? Math.min(1, Math.max(0, progress.page / progress.pages)) : 0;
@@ -32,6 +33,12 @@ export function MarketPanel({id, state, profiles}: {id: string | undefined; stat
   const [minNota, setMinNota] = useState(0);
   const [minPotencia, setMinPotencia] = useState(0);
   const [shinyOnly, setShinyOnly] = useState(false);
+  // IVs das fichas de anúncio que o usuário abriu no RMT (processo principal guarda; ver market-ivs.ts)
+  const [fichas, setFichas] = useState<Record<string, FichaResumo>>({});
+  const [alvo, setAlvo] = useState<'caca' | 'pvp'>('caca');
+  const [minFicha, setMinFicha] = useState(0);
+  const [minIvTotal, setMinIvTotal] = useState(0);
+  const fichasSig = useRef('');
   const [now, setNow] = useState(0); // relógio do acúmulo: só avança quando chega leitura nova (Date.now() não pode ser chamado no render)
   const [accs, setAccs] = useState<Record<string, MarketAccumulator>>({});
   const [runs, setRuns] = useState<Record<string, MarketProgress | {starting: true}>>({});
@@ -62,6 +69,11 @@ export function MarketPanel({id, state, profiles}: {id: string | undefined; stat
     let alive = true, timer = 0;
     delete lastScan.current[id]; // reinício do ciclo (Limpar, Tentar de novo): a próxima leitura sempre entra
     const cycle = async () => {
+      if (!document.hidden) { // IVs de fichas recém-abertas aparecem mesmo com a vitrine igual
+        const f = await window.pokehub.market.fichas().catch(() => null);
+        if (!alive) return;
+        if (f?.ok) { const sig = JSON.stringify(f.data); if (sig !== fichasSig.current) { fichasSig.current = sig; setFichas(f.data); } }
+      }
       if (!document.hidden && !running.current.has(id)) { // durante a leitura de páginas o próprio laço lê; sem leituras concorrentes
         let timeout: ReturnType<typeof setTimeout> | undefined;
         const result = await Promise.race([window.pokehub.market.scan(id), new Promise<never>((_resolve, reject) => { timeout = setTimeout(reject, READ_TIMEOUT_MS); })])
@@ -81,8 +93,9 @@ export function MarketPanel({id, state, profiles}: {id: string | undefined; stat
   const entry = id && live ? entries[id] : undefined;
   const data = entry && 'data' in entry ? entry.data : null;
   const acc = id ? accs[id] ?? null : null, run = id ? runs[id] : undefined, progress = run && 'page' in run ? run : null, reading = Boolean(run && (!progress || !progress.done));
-  const {pool, stats} = useMemo(() => { return {pool: accumulated(acc, now), stats: sessionStats(acc, now, data?.pages ?? null)}; }, [acc, now, data?.pages]);
-  const deals = useMemo(() => data ? rankDeals(pool, {focus, currency: currency === 'todas' ? null : currency, minNota, minPotencia, shinyOnly}) : [], [data, pool, focus, currency, minNota, minPotencia, shinyOnly]);
+  const {pool, stats} = useMemo(() => ({pool: accumulated(acc, now).map(l => l.id && Object.hasOwn(fichas, l.id) ? {...l, ficha: fichas[l.id]} : l), stats: sessionStats(acc, now, data?.pages ?? null)}), [acc, now, data?.pages, fichas]);
+  const lidas = pool.filter(l => l.ficha).length;
+  const deals = useMemo(() => data ? rankDeals(pool, {focus, currency: currency === 'todas' ? null : currency, minNota, minPotencia, shinyOnly, alvo, minFicha, minIvTotal}) : [], [data, pool, focus, currency, minNota, minPotencia, shinyOnly, alvo, minFicha, minIvTotal]);
   const readAll = async () => {
     if (!id) return;
     setStartError(old => ({...old, [id]: ''})); setRuns(old => ({...old, [id]: {starting: true}})); running.current.add(id);
@@ -122,6 +135,12 @@ export function MarketPanel({id, state, profiles}: {id: string | undefined; stat
             <label>Potência mín. <select value={minPotencia} onChange={event => setMinPotencia(Number(event.target.value))}>{[0, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n ? `P${n}` : 'Qualquer'}</option>)}</select></label>
             <button className="opt" aria-pressed={shinyOnly} onClick={() => setShinyOnly(value => !value)}>Só shiny</button>
           </div>
+          <div className="mkt-row">
+            <label title="Qual nota da ficha (lida dos IVs) pesa na pontuação">Uso <select value={alvo} onChange={event => setAlvo(event.target.value as 'caca' | 'pvp')}><option value="caca">Caçar</option><option value="pvp">PvP</option></select></label>
+            <label title="Só anúncios com a ficha aberta e nota mínima">Nota da ficha <select value={minFicha} onChange={event => setMinFicha(Number(event.target.value))}>{[0, 40, 58, 75].map(n => <option key={n} value={n}>{n ? `${n}+` : 'Qualquer'}</option>)}</select></label>
+            <label title="Só anúncios com a ficha aberta e soma de IVs mínima (máx. 192)">IV total <select value={minIvTotal} onChange={event => setMinIvTotal(Number(event.target.value))}>{[0, 100, 120, 140, 160].map(n => <option key={n} value={n}>{n ? `${n}+` : 'Qualquer'}</option>)}</select></label>
+          </div>
+          <p className="side-foot">{lidas ? `${lidas} ${lidas === 1 ? 'anúncio com IVs' : 'anúncios com IVs'} lidos das fichas que você abriu.` : 'Abra a ficha de um anúncio no RMT: o PokéHub guarda os IVs dele e usa na nota (sem clicar por você).'}</p>
         </div>
         <div className="mkt-session">
           <p className="mkt-count" role="status">{pool.length ? `Analisando ${full.format(pool.length)} anúncios de ${stats.pagesSeen || 1} ${(stats.pagesSeen || 1) === 1 ? 'página vista' : 'páginas vistas'}${stats.pages ? ` (de ${full.format(stats.pages)})` : ''}` : 'Nenhum anúncio acumulado ainda'}{pool.length > 0 && <button className="opt" onClick={clear} disabled={reading}>Limpar</button>}</p>
@@ -137,6 +156,7 @@ export function MarketPanel({id, state, profiles}: {id: string | undefined; stat
           : <ol className="mkt-list">{deals.map(({listing: l, score, reasons}, index) => <li key={`${l.id ?? l.name}-${index}`} className="mkt-card" data-shiny={l.shiny || undefined} style={{'--p': score / 100} as CSSProperties}>
             <div className="mkt-top"><span className="pos">{index + 1}</span><strong title={l.name}>{l.shiny && <span className="mkt-shiny"><Icon d={icons.spark}/>Shiny</span>}{l.name}</strong><b className="mkt-price">{price(l.price)}{coin(l.currency) && <small> {coin(l.currency)}</small>}</b></div>
             <p className="mkt-meta">{[l.level !== null && `Nv ${full.format(l.level)}`, l.nota !== null && `Nota ${dec(l.nota)}`].filter(Boolean).join(' · ') || (l.potencia === null ? 'Sem detalhes na tela' : '')}{l.potencia !== null && <span className="mkt-pot" data-p={Math.min(5, Math.max(1, Math.round(l.potencia)))} title={`Potência ${l.potencia}`}>P{l.potencia}</span>}{l.smart && <span className="mkt-smart" data-label={l.smart.label} title={l.smart.market !== null ? `Mercado: ${price(l.smart.market)}` : 'Selo da Smart Market'}>{smartText(l.smart)}</span>}</p>
+            {l.ficha && <p className="mkt-meta mkt-ivs" title="Lido da ficha que você abriu no RMT"><b data-tier={tier(l.ficha.caca)}>Caçar {l.ficha.caca}</b><b data-tier={tier(l.ficha.pvp)}>PvP {l.ficha.pvp}</b>{l.ficha.ivTotal !== null && <b>IV {l.ficha.ivTotal}/192</b>}<small>{IV_ROT.map(([k, r]) => `${r} ${l.ficha!.ivs[k] ?? '—'}`).join(' · ')}</small></p>}
             <div className="mkt-bar" data-tier={tier(score)} role="img" aria-label={`Pontuação ${Math.round(score)} de 100`}><i/><span>{Math.round(score)}</span></div>
             <ul className="mkt-why">{reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
             {(() => { const key = listingKey(l), mine = going?.key === key, busy = Boolean(going && !going.done && !going.error);

@@ -9,6 +9,8 @@ import { marketScan, MARKET_UNAVAILABLE } from './market-scan';
 import { createMarketReader } from './market-read';
 import { createMarketBadges } from './market-badges';
 import { createFichaReview } from './ficha-review';
+import { colecao, createPvp } from './pvp';
+import { createIvBook } from '../domain/market-ivs';
 import { createDeadlines } from './deadlines';
 import { createStockWatch } from './stock-watch';
 import { autoRestock } from './auto-restock';
@@ -273,6 +275,13 @@ const sprites = async (looks: number[]) => {
   if (!response.ok) throw new Error();
   return readJsonBounded(response); // corpo lido em fluxo, no máximo 64 KB (mesmo sem content-length)
 };
+// PvP: tracker público do jogo (meta, ladder, mensal), mesma regra dos retratos (sessão padrão, sem cookies); ver pvp.ts.
+const pvp = createPvp(async (path: string) => {
+  const response = await net.fetch(`https://pokeidle.io/tracker/api/${path}`,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)});
+  if (!response.ok) throw new Error();
+  return readJsonBounded(response,512 * 1024); // o mensal traz as 2.000 posições (~120 KB)
+});
+const ivBook = createIvBook(); // IVs das fichas de anúncio que o usuário abriu no RMT (ver market-ivs.ts)
 const appIndex = join(__dirname,'../../dist/index.html'), appUrl = pathToFileURL(appIndex).href; // a única página que pode chamar o IPC
 const trusted = (event: IpcMainInvokeEvent) => Boolean(window && !window.isDestroyed() && event.sender === window.webContents && event.senderFrame && event.senderFrame === window.webContents.mainFrame && isAppFrameUrl(event.senderFrame.url,appUrl));
 const accountLock = createAccountLock(); // uma ação por conta: leitura do Market e Loja não se sobrepõem
@@ -737,7 +746,7 @@ if (primary) app.whenReady().then(() => {
   };
   const alertToast = createAlertToast(() => window.isDestroyed() ? null : window, () => { showWindow(); if (!window.isDestroyed()) window.webContents.send('market:openAlerts'); }, TOP_BAR);
   app.on('before-quit', () => alertToast.dispose());
-  const marketBadges = createMarketBadges({known:() => store.list().map(profile => profile.id), target:marketTarget, enabled:() => preferences.getMarketBadges(), lite:() => perf.lite, visible:() => !window.isDestroyed() && window.isVisible() && !window.isMinimized(), alerts:() => preferences.listMarketAlerts(), onHit:onAlertHits});
+  const marketBadges = createMarketBadges({known:() => store.list().map(profile => profile.id), target:marketTarget, enabled:() => preferences.getMarketBadges(), lite:() => perf.lite, visible:() => !window.isDestroyed() && window.isVisible() && !window.isMinimized(), alerts:() => preferences.listMarketAlerts(), onHit:onAlertHits, enrich:list => ivBook.enrich(list)});
   const alertsInfo = () => ({alerts:preferences.listMarketAlerts(), hits:alertHits.slice()});
   ipcMain.handle('market:alerts', event => invoke(event, alertsInfo));
   ipcMain.handle('market:saveAlert', (event,id: unknown,input: unknown) => {
@@ -750,8 +759,13 @@ if (primary) app.whenReady().then(() => {
   marketBadges.start();
   app.on('before-quit', () => marketBadges.stop());
   // Análise "Para caçar" na ficha do Pokémon (ver ficha-review.ts): ligada por padrão, desligável em Gerenciar → Layout.
-  const fichaReview = createFichaReview({known:() => store.list().map(profile => profile.id), target:marketTarget, enabled:() => preferences.getFichaReview(), lite:() => perf.lite, visible:() => !window.isDestroyed() && window.isVisible() && !window.isMinimized()});
+  const fichaReview = createFichaReview({known:() => store.list().map(profile => profile.id), target:marketTarget, enabled:() => preferences.getFichaReview(), lite:() => perf.lite, visible:() => !window.isDestroyed() && window.isVisible() && !window.isMinimized(),
+    meta:() => pvp.fichaMeta(), onCapture:(_id,raw) => { if (ivBook.add(raw)) marketBadges.refresh(); }});
   fichaReview.start();
+  ipcMain.handle('market:fichas', event => invoke(event, () => ivBook.all()));
+  ipcMain.handle('pvp:meta', async (event,faixa: unknown) => trusted(event) ? pvp.meta(faixa) : {ok:false,error:'Origem não autorizada.'});
+  ipcMain.handle('pvp:ranking', async (event,nick: unknown) => trusted(event) ? pvp.ranking(nick) : {ok:false,error:'Origem não autorizada.'});
+  ipcMain.handle('pvp:colecao', async (event,id: unknown) => trusted(event) ? colecao(id, store.list().map(profile => profile.id), huntTarget) : {ok:false,error:'Origem não autorizada.'});
   window.on('show', () => fichaReview.refresh()); window.on('restore', () => fichaReview.refresh());
   app.on('before-quit', () => fichaReview.stop());
   ipcMain.handle('ficha:review', event => invoke(event, () => preferences.getFichaReview()));

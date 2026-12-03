@@ -14,7 +14,12 @@ const sectionLabel = {ext: /extens/i, upd: /atualiza/i, layout: /layout/i, diag:
 if (panel === 'manage') { click(/gerenciar/i); if (sectionLabel) setTimeout(() => [...document.querySelectorAll<HTMLButtonElement>('.manage-nav button')].find(b => sectionLabel.test(b.textContent ?? ''))?.click(), 700); }
 if (panel === 'manage' && section === 'remote' && new URLSearchParams(location.search).get('remote')) setTimeout(() => click(/parear novo aparelho/i), 1500);
 if (panel === 'form') setTimeout(() => document.querySelector<HTMLButtonElement>('.tools .primary')?.click(), 1200);
-if (panel === 'side' || panel === 'market' || panel === 'captures' || panel?.startsWith('shop')) setTimeout(() => { emit('toggle-side'); if (panel !== 'side') setTimeout(() => document.querySelector<HTMLButtonElement>(panel === 'market' ? '.side-tabs button:nth-child(2)' : panel === 'captures' ? '.side-tabs button:nth-child(4)' : '.side-tabs button:nth-child(3)')?.click(), 400); }, 600);
+const TAB = {market: 'Mercado', captures: 'Capturas', pvp: 'PvP'} as Record<string, string>; // aba pelo rótulo (a ordem das abas pode mudar)
+const tabOf = (p: string) => [...document.querySelectorAll<HTMLButtonElement>('.side-tabs button')].find(b => b.textContent === (TAB[p] ?? 'Loja'));
+if (panel === 'side' || panel === 'market' || panel === 'captures' || panel === 'pvp' || panel?.startsWith('shop')) setTimeout(() => { emit('toggle-side'); if (panel !== 'side') setTimeout(() => tabOf(panel)?.click(), 400); }, 600);
+// PvP: ?panel=pvp&pvpview=ranking|equipe
+const pvpView = new URLSearchParams(location.search).get('pvpview');
+if (panel === 'pvp' && pvpView) setTimeout(() => click(pvpView === 'equipe' ? /^Equipe\b/ : /^Ranking\b/), 1600);
 
 // Loja: ?panel=shop (aba), shopconfirm (abre a confirmação do kit), shoprun (confirma e mostra o progresso), shopkit (editor de kit). Use com ?allready=1&accounts=2.
 if (panel?.startsWith('shop')) {

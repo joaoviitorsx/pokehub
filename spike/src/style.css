@@ -557,6 +557,10 @@ select:disabled { opacity: .5; cursor: not-allowed; }
 .mkt-price { color: var(--pi-ouro); }
 .mkt-price small { color: var(--pi-vao-dim); font-weight: 600; }
 .mkt-meta { margin: 0; font-size: 12px; color: var(--pi-vao-dim); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.mkt-ivs { gap: 4px; }
+.mkt-ivs b { padding: 1px 6px; border-radius: 4px; font: 700 11px/16px var(--fonte-titulo); color: var(--pi-sobre); background: var(--pi-campo); box-shadow: inset 0 0 0 1px var(--pi-mad-linha), 0 1px 0 var(--pi-mad-linha); }
+.mkt-ivs b[data-tier=alto] { color: var(--pi-verde); } .mkt-ivs b[data-tier=medio] { color: var(--pi-ouro-luz); } .mkt-ivs b[data-tier=baixo] { color: #ff9a8c; }
+.mkt-ivs small { flex-basis: 100%; font-size: 11px; color: var(--pi-vao-dim); }
 .mkt-smart, .mkt-shiny { padding: 0 6px; border-radius: 5px; font-size: 10px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; background: var(--pi-campo); box-shadow: inset 0 0 0 1px var(--pi-mad-linha), 0 2px 0 var(--pi-mad-linha); }
 .mkt-smart { color: var(--pi-sobre); }
 .mkt-smart[data-label=desconto] { color: var(--pi-verde); }
@@ -743,7 +747,14 @@ select:disabled { opacity: .5; cursor: not-allowed; }
 .rm-fp { margin: 4px 0 10px !important; font: 700 15px/1.5 Consolas, "Courier New", monospace; letter-spacing: 1px; word-spacing: 6px; color: var(--pi-ouro-luz) !important; overflow-wrap: anywhere; user-select: all; }
 
 /* ---------- Twitch (Assistente) ---------- */
-.side-tabs button { padding: 0 3px; letter-spacing: 0; } /* cinco abas cabem na lateral mínima (280 px) */
+.side-tabs button { padding: 0 3px; letter-spacing: 0; }
+/* seis abas: 3×2 na lateral estreita (os rótulos cabem inteiros), uma linha quando há espaço */
+.side-tabs { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 2px; }
+.side-tabs::before { bottom: auto; width: calc((100% - 6px) / 3); height: calc((100% - 8px) / 2); transform: translate(calc(var(--col, 0) * 100%), calc(var(--row, 0) * (100% + 2px))); }
+@container side (min-width: 470px) {
+  .side-tabs { grid-auto-flow: column; grid-template-columns: none; row-gap: 0; }
+  .side-tabs::before { bottom: 3px; height: auto; width: calc((100% - 6px) / 6); transform: translateX(calc(var(--i, 0) * 100%)); }
+}
 .tw { gap: 10px; }
 .tw-channel form { display: grid; gap: 8px; padding: 0; background: none; box-shadow: none; }
 .tw-channel label { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--pi-vao-dim); }
@@ -1022,3 +1033,29 @@ select:disabled { opacity: .5; cursor: not-allowed; }
 .tw-browser > button { width: 100%; justify-content: center; }
 .tw-browser .tw-hint { margin: 0; }
 .stk-pending { margin: 0; padding: 6px 8px; border-radius: 6px; font-size: 12px; line-height: 1.35; background: color-mix(in srgb, var(--pi-ouro-forte) 18%, transparent); box-shadow: inset 0 0 0 1px var(--pi-ouro-forte); }
+
+/* Aba PvP: meta, ranking e equipe (pvp-side.tsx) */
+.pvp { gap: var(--sp-2); }
+.pvp-h { margin: 4px 0 0; font-family: var(--fonte-titulo); font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--pi-sobre-dim); }
+.pvp-head { display: flex; align-items: center; justify-content: space-between; }
+.pvp-chips, .pvp-tipos { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
+.pvp-chips i, .pvp-tipos i { font-style: normal; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; color: #fff; background: var(--t); text-shadow: 0 1px 0 #0006; }
+.pvp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.pvp-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 4px; border-top: 2px solid var(--pi-mad-linha); }
+.pvp-list li:first-child { border-top: 0; }
+.pvp-list li > div:first-child { min-width: 0; display: grid; gap: 3px; }
+.pvp-list strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.pvp-list strong small, .pvp-why { font-size: 11px; font-weight: 400; color: var(--pi-vao-dim); }
+.pvp-list .val { display: grid; justify-items: end; gap: 2px; text-align: right; }
+.pvp-list .val b { font-size: 14px; }
+.pvp-list .val small { font-size: 10px; color: var(--pi-vao-dim); }
+.pvp-list .opt { height: 22px; padding: 0 6px; font-size: 10px; gap: 3px; }
+.pvp-card { display: grid; gap: 6px; padding: 8px; border-radius: 6px; background: var(--pi-campo); box-shadow: inset 0 0 0 1px var(--pi-mad-linha); font-size: 12px; }
+.pvp-card p { margin: 0; line-height: 1.4; }
+.pvp-tiers { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pvp-tiers li { display: grid; grid-template-columns: 92px 1fr; gap: 2px 8px; padding: 4px 6px; border-radius: 4px; }
+.pvp-tiers li[data-on] { background: var(--pi-vao2); box-shadow: inset 0 0 0 1px var(--pi-mad-luz2); }
+.pvp-tiers small { grid-column: 2; font-size: 10px; color: var(--pi-vao-dim); }
+.pvp-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; font-size: 11px; color: var(--pi-vao-dim); }
+.pvp-form label { display: grid; gap: 2px; min-width: 0; }
+.pvp-form input, .pvp-form select { min-width: 0; }

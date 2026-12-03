@@ -3,7 +3,7 @@ import { rankDeals, type MarketListing, type MarketScan } from './market';
 
 export type BadgeTier = 'alto' | 'medio' | 'baixo';
 /** Um selo por card da página atual: `id` do anúncio (ou nulo) + `name` e `index` para conferir o card quando não há id. */
-export interface Badge { id: string | null; name: string; index: number; score: number; tier: BadgeTier; best: boolean; rank: number; total: number; /** casou com um alerta do usuário */ alerta?: boolean }
+export interface Badge { id: string | null; name: string; index: number; score: number; tier: BadgeTier; best: boolean; rank: number; total: number; /** casou com um alerta do usuário */ alerta?: boolean; /** a nota já usa os IVs da ficha aberta */ iv?: boolean }
 export const tierOf = (score: number): BadgeTier => score >= 66 ? 'alto' : score >= 33 ? 'medio' : 'baixo';
 
 /**
@@ -22,7 +22,7 @@ export function badgesFor(scan: MarketScan, pool: readonly MarketListing[], aler
     const found = ranked.find(item => sameListing(item.deal.listing, listing));
     if (!found) return [];
     const score = Math.round(found.deal.score);
-    return [{id: listing.id, name: listing.name, index, score, tier: tierOf(score), best: found.rank === 1 && found.total >= 3, rank: found.rank, total: found.total, alerta: alerted(listing)}];
+    return [{id: listing.id, name: listing.name, index, score, tier: tierOf(score), best: found.rank === 1 && found.total >= 3, rank: found.rank, total: found.total, alerta: alerted(listing), iv: Boolean(found.deal.listing.ficha)}];
   });
 }
 
@@ -33,7 +33,7 @@ export function sanitizeBadges(badges: readonly Badge[]): Badge[] {
       && Number.isInteger(badge.index) && badge.index >= 0 && badge.index < 60 && Number.isInteger(badge.score) && badge.score >= 0 && badge.score <= 100
       && (badge.tier === 'alto' || badge.tier === 'medio' || badge.tier === 'baixo') && typeof badge.best === 'boolean'
       && Number.isInteger(badge.rank) && badge.rank >= 1 && Number.isInteger(badge.total) && badge.total >= badge.rank && badge.total <= 100_000;
-    return ok ? [{id:badge.id, name:badge.name, index:badge.index, score:badge.score, tier:badge.tier, best:badge.best, rank:badge.rank, total:badge.total, alerta:badge.alerta === true}] : [];
+    return ok ? [{id:badge.id, name:badge.name, index:badge.index, score:badge.score, tier:badge.tier, best:badge.best, rank:badge.rank, total:badge.total, alerta:badge.alerta === true, iv:badge.iv === true}] : [];
   });
 }
 
@@ -84,16 +84,16 @@ export function badgeScript(badges: readonly Badge[], enabled: boolean): string 
       let el = card.querySelector(':scope > .ph-selo');
       if (!b) { if (el) el.remove(); return; }
       const compact = Boolean(card.querySelector('.pp-vit'));
-      const sig = [b.score, b.tier, b.best, compact, b.alerta].join('|');
+      const sig = [b.score, b.tier, b.best, compact, b.alerta, b.iv].join('|');
       if (el && el.dataset.sig === sig) { n++; return; }
       if (!el) { el = document.createElement('span'); el.className = 'ph-selo'; card.appendChild(el); }
       if (getComputedStyle(card).position === 'static') card.classList.add('ph-selo-pos');
       el.dataset.sig = sig; el.dataset.t = b.tier; el.classList.toggle('ph-compact', compact);
       if (b.best) el.dataset.best = ''; else delete el.dataset.best;
       if (b.alerta) el.dataset.alerta = ''; else delete el.dataset.alerta;
-      const label = b.alerta ? 'Alerta' : b.best ? 'Melhor' : b.tier === 'alto' ? 'Bom negócio' : b.tier === 'medio' ? 'Na média' : 'Fraco';
+      const label = (b.alerta ? 'Alerta' : b.best ? 'Melhor' : b.tier === 'alto' ? 'Bom negócio' : b.tier === 'medio' ? 'Na média' : 'Fraco') + (b.iv ? ' · IV' : '');
       el.innerHTML = (b.alerta ? d.bell : b.best ? d.crown : d.tag) + '<b>' + b.score + '</b><small>' + label + '</small>';
-      el.setAttribute('aria-label', 'PokéHub: custo-benefício ' + b.score + ' de 100, ' + label + ', ' + b.rank + 'º de ' + b.total + ' nesta busca');
+      el.setAttribute('aria-label', 'PokéHub: custo-benefício ' + b.score + ' de 100, ' + label + (b.iv ? ' (com os IVs da ficha)' : '') + ', ' + b.rank + 'º de ' + b.total + ' nesta busca');
       n++;
     });
     return n;

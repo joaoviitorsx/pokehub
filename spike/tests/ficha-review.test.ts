@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { avaliarFicha, FICHA_PROBE, fichaScript, type FichaDados, type Stats } from '../domain/ficha-review';
+import { avaliarFicha, FICHA_DRAIN, FICHA_PROBE, fichaProbe, fichaScript, metaSig, nomeChave, type FichaDados, type Stats } from '../domain/ficha-review';
 import { PreferencesStore } from '../electron/preferences-store';
 
 const todos = (v: number | null): Stats => ({hp:v, atk:v, def:v, spAtk:v, spDef:v, spd:v});
@@ -40,9 +40,9 @@ describe('avaliarFicha: o caso da nota que engana', () => {
 });
 
 describe('avaliarFicha: pontuação', () => {
-  it('Blastoise real (IV 27 em tudo, qualidade 1,600, P2) = 76, ótimo', () => {
+  it('Blastoise real (IV 27 em tudo, qualidade 1,600, P2 = +5%) = 75, ótimo', () => {
     const a = avaliarFicha({nota:3.698, quality:1.6, potencia:2, ivs:todos(27), base:BLASTOISE});
-    expect(a).toMatchObject({score:76, faixa:'otimo', perfil:'misto'});
+    expect(a).toMatchObject({score:75, faixa:'otimo', perfil:'misto'});
     expect(a.motivos).toHaveLength(3);
   });
   it('limites: tudo no máximo = 100, tudo no mínimo = 0', () => {
@@ -102,5 +102,54 @@ describe('conselho de refino', () => {
     const a = avaliarFicha(ficha({base:FISICO, refino:{...todos(0), spAtk:4}}));
     expect(a.refino.aviso).toContain('SP.ATK já tem +4');
     expect(avaliarFicha(ficha({base:FISICO, refino:{...todos(0), atk:4}})).refino.aviso).toBeNull();
+  });
+});
+
+describe('cartão v3: detalhes, ação e PvP', () => {
+  const LARVITAR: Stats = {hp:50, atk:64, def:50, spAtk:45, spDef:50, spd:41};
+  const caso = avaliarFicha({nota:4, quality:1.187, potencia:1, ivs:{hp:15, atk:1, def:30, spAtk:21, spDef:20, spd:17}, base:LARVITAR}); // IVs da captura do usuário
+  it('ATK 1 no atacante físico: explica que é o pior IV e manda substituir', () => {
+    expect(caso.perfil).toBe('fisico');
+    expect(caso.motivos[0]!.texto).toContain('ATK 1/32 (o pior IV possível)');
+    expect(caso.acao.titulo).toMatch(/Substitua|Quebra-galho/);
+    expect(caso.acao.texto).toContain('ATK 25+');
+  });
+  it('soma de IVs e percentil exato da soma de 6 sorteios de 1 a 32', () => {
+    expect(caso.ivTotal).toBe(104);
+    expect(avaliarFicha(ficha({ivs:todos(1)})).percentil).toBe(1); // nunca 0% nem 100%
+    expect(avaliarFicha(ficha({ivs:todos(32)})).percentil).toBe(99);
+    const meio = avaliarFicha(ficha({ivs:{hp:16, atk:16, def:17, spAtk:17, spDef:16, spd:17}})); // 99 = média
+    expect(meio.percentil).toBeGreaterThanOrEqual(45); expect(meio.percentil).toBeLessThanOrEqual(55);
+    expect(avaliarFicha(ficha({ivs:{...todos(16), hp:null}})).percentil).toBeNull();
+  });
+  it('fatores somam a nota e os máximos somam 100', () => {
+    for (const a of [caso, avaliarFicha(ficha({})), avaliarFicha(ficha({base:ESPECIAL, potencia:5}))]) {
+      expect(a.fatores.reduce((s, f) => s + f.max, 0)).toBeGreaterThanOrEqual(99);
+      expect(Math.abs(a.fatores.reduce((s, f) => s + f.pontos, 0) - a.score)).toBeLessThanOrEqual(3);
+      expect(Math.abs(a.pvp.fatores.reduce((s, f) => s + f.pontos, 0) - a.pvp.score)).toBeLessThanOrEqual(3);
+    }
+  });
+  it('potência com os bônus reais (P4 +25%, P5 +100%)', () => {
+    expect(avaliarFicha(ficha({potencia:4})).motivos.some(m => m.texto.includes('P4: +25%'))).toBe(true);
+    expect(avaliarFicha(ficha({potencia:5})).score).toBeGreaterThan(avaliarFicha(ficha({potencia:4})).score);
+  });
+  it('PvP: HP pesa mais, alcance pelos stats-base e dados do meta', () => {
+    const tanque = avaliarFicha(ficha({ivs:{...todos(10), hp:32, def:32, spDef:32}})), fragil = avaliarFicha(ficha({ivs:{...todos(10), atk:32, spAtk:32, spd:32}}));
+    expect(tanque.pvp.score - fragil.pvp.score).toBeGreaterThan(tanque.score - fragil.score);
+    expect(avaliarFicha(ficha({base:ESPECIAL})).pvp.alcance).toBe('4 casas'); // 120 − max(60, 60) = 60
+    expect(avaliarFicha(ficha({base:FISICO})).pvp.alcance).toBe('corpo a corpo');
+    const m = avaliarFicha(ficha({}), {posicao:2, total:944, winrate:0.53, partidas:1e6});
+    expect(m.pvp.motivos.some(x => x.tom === 'bom' && x.texto.includes('2º mais usado de 944'))).toBe(true);
+  });
+  it('script: escuta o clique do usuário no RMT sem clicar; sonda depende do meta', () => {
+    const meta = {total:944, especies:{[nomeChave('Charizard')]:[1, 0.5, 2e7] as [number, number, number]}};
+    const code = fichaScript(true, meta);
+    expect(() => new Function(`return ${code}`)).not.toThrow();
+    expect(() => new Function(`return ${FICHA_DRAIN}`)).not.toThrow();
+    expect(code).toContain("addEventListener('pointerdown'");
+    expect(code).not.toContain('.click(');
+    expect(code).not.toContain('preventDefault');
+    expect(fichaProbe(metaSig(meta))).not.toBe(FICHA_PROBE);
+    expect(nomeChave('Mega Ação-Teste')).toBe('mega acao teste');
   });
 });

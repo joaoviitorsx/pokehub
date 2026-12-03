@@ -21,7 +21,9 @@ afterAll(() => { try { rmSync(root, {recursive: true, force: true}); } catch { /
 const box: SecretBox = {encrypt: s => Buffer.from(s, 'utf8').reverse(), decrypt: b => Buffer.from(b).reverse().toString('utf8')};
 const SECRET_EMAIL = 'segredo@exemplo.com';
 const profiles = [{id: 'acc-1', label: 'Principal', colorToken: '#d4a65f', emailLabel: SECRET_EMAIL}, {id: 'acc-2', label: 'Alt', colorToken: '#5fa8d4', emailLabel: 'outro@exemplo.com'}];
-const cap = (o: Partial<Capture> = {}): Capture => ({profileId: 'acc-1', name: 'Pikachu', level: 20, time: '10:00', at: '2026-11-23T10:00:00.000Z', potencia: 5, iv: null, quality: null, nota: 8, shiny: true, record: false, hints: ['dica-interna'], ...o});
+// capturas de ontem: o registro guarda só 7 dias, então data fixa vencia o teste com o tempo
+const ONTEM = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+const cap = (o: Partial<Capture> = {}): Capture => ({profileId: 'acc-1', name: 'Pikachu', level: 20, time: '10:00', at: `${ONTEM}T10:00:00.000Z`, potencia: 5, iv: null, quality: null, nota: 8, shiny: true, record: false, hints: ['dica-interna'], ...o});
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
 /** Fonte de capturas falsa: conta assinantes, devolve a lista e permite disparar eventos. */
@@ -217,7 +219,7 @@ describe('alertas: leitor de capturas, SSE e push de ponta a ponta', () => {
   });
   it('captura nova: SSE `capture` + `alert`, histórico e push cifrado; nada de emailLabel em lugar nenhum', async () => {
     const a = makeDevice('A'), s = await sse(a.cookie); await subscribe(a.cookie, 'a1');
-    src.emit([cap(), cap({name: 'Comum', shiny: false, potencia: 1, nota: 2, time: '09:59', at: '2026-11-23T09:59:00.000Z'})]);
+    src.emit([cap(), cap({name: 'Comum', shiny: false, potencia: 1, nota: 2, time: '09:59', at: `${ONTEM}T09:59:00.000Z`})]);
     await s.until('event: alert'); await tick(50);
     const text = s.text(), capFrame = /event: capture\ndata: (.+)\n/.exec(text)!, alertFrame = /event: alert\ndata: (.+)\n/.exec(text)!;
     const captures = JSON.parse(capFrame[1]!) as {captures: Record<string, unknown>[]}; expect(captures.captures).toHaveLength(2); expect(captures.captures[0]).toMatchObject({label: 'Principal', color: '#d4a65f'}); expect(captures.captures[0]).not.toHaveProperty('hints');
@@ -234,22 +236,22 @@ describe('alertas: leitor de capturas, SSE e push de ponta a ponta', () => {
     const sa = await sse(a.cookie), sb = await sse(b.cookie); await subscribe(a.cookie, 'a1'); await subscribe(b.cookie, 'b1');
     src.emit([cap({name: 'Brilhante'})]); await sb.until('event: alert'); await tick(60);
     expect(sa.text()).not.toContain('event: alert'); expect(sa.text()).toContain('event: capture'); expect(decoded().map(m => m.text)).toHaveLength(1); expect(sentPush[0]!.url).toContain('/b1');
-    src.emit([cap({name: 'Recordista', shiny: false, potencia: 2, record: true, time: '10:05', at: '2026-11-23T10:05:00.000Z'})]); await sa.until('event: alert'); await tick(60);
+    src.emit([cap({name: 'Recordista', shiny: false, potencia: 2, record: true, time: '10:05', at: `${ONTEM}T10:05:00.000Z`})]); await sa.until('event: alert'); await tick(60);
     expect(sentPush.some(p => p.url.endsWith('/a1'))).toBe(true); expect(sentPush.filter(p => p.url.endsWith('/b1'))).toHaveLength(1); // b (recorde desligado) só recebeu o shiny
     sa.close(); sb.close();
   });
   it('nota mínima por aparelho: só vira alerta quando a nota alcança o mínimo dele', async () => {
     const a = makeDevice('A'); await post('/api/alerts/prefs', a.cookie, {...DEFAULT_ALERT_PREFS, shiny: false, p5: false, notaMin: 9}); await subscribe(a.cookie, 'a1');
     src.emit([cap({shiny: false, potencia: 2, nota: 8})]); await tick(60); expect(sentPush).toHaveLength(0);
-    src.emit([cap({shiny: false, potencia: 2, nota: 9.5, time: '10:07', at: '2026-11-23T10:07:00.000Z'})]); await tick(60); expect(sentPush).toHaveLength(1); expect(decoded()[0]!.kind).toBe('nota');
+    src.emit([cap({shiny: false, potencia: 2, nota: 9.5, time: '10:07', at: `${ONTEM}T10:07:00.000Z`})]); await tick(60); expect(sentPush).toHaveLength(1); expect(decoded()[0]!.kind).toBe('nota');
   });
   it('agrupamento: 1 push por aparelho e tipo a cada 2 min; o próximo diz "+N"', async () => {
     const a = makeDevice('A'); await subscribe(a.cookie, 'a1');
-    for (let i = 0; i < 4; i++) src.emit([cap({name: `Shiny${i}`, time: `10:0${i}`, at: `2026-11-23T10:0${i}:00.000Z`})]);
+    for (let i = 0; i < 4; i++) src.emit([cap({name: `Shiny${i}`, time: `10:0${i}`, at: `${ONTEM}T10:0${i}:00.000Z`})]);
     await tick(80); expect(sentPush).toHaveLength(1); expect(decoded()[0]!.text).not.toContain('(+');
-    clock += GROUP_MS - 1; src.emit([cap({name: 'Cedo', time: '10:10', at: '2026-11-23T10:10:00.000Z'})]); await tick(60); expect(sentPush).toHaveLength(1);
-    clock += 2; src.emit([cap({name: 'Tarde', time: '10:11', at: '2026-11-23T10:11:00.000Z'})]); await tick(60); expect(sentPush).toHaveLength(2); expect(decoded()[1]!.text).toMatch(/Tarde.*\(\+4\)$/);
-    src.emit([cap({name: 'PotCinco', shiny: false, time: '10:12', at: '2026-11-23T10:12:00.000Z'})]); await tick(60); expect(sentPush).toHaveLength(3); // outro tipo (p5) tem a própria janela
+    clock += GROUP_MS - 1; src.emit([cap({name: 'Cedo', time: '10:10', at: `${ONTEM}T10:10:00.000Z`})]); await tick(60); expect(sentPush).toHaveLength(1);
+    clock += 2; src.emit([cap({name: 'Tarde', time: '10:11', at: `${ONTEM}T10:11:00.000Z`})]); await tick(60); expect(sentPush).toHaveLength(2); expect(decoded()[1]!.text).toMatch(/Tarde.*\(\+4\)$/);
+    src.emit([cap({name: 'PotCinco', shiny: false, time: '10:12', at: `${ONTEM}T10:12:00.000Z`})]); await tick(60); expect(sentPush).toHaveLength(3); // outro tipo (p5) tem a própria janela
     expect(decoded().every(m => Buffer.byteLength(JSON.stringify(m)) <= PUSH_MAX_BYTES)).toBe(true);
   });
   it('404/410 do serviço apaga a assinatura; falhas repetidas apagam depois de 5', async () => {

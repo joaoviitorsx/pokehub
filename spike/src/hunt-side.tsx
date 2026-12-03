@@ -4,6 +4,7 @@ import type { HuntRow, HuntSnapshot, HuntSprite } from '../contracts/hunt';
 import { Ball, El, Icon, icons } from './icons';
 import { huntFetchable, huntQueue, huntRefreshMs, signature } from './hunt-queue';
 import { MarketPanel } from './market-side';
+import { PvpPanel } from './pvp-side';
 import { ShopPanel } from './shop-side';
 import { CapturesPanel } from './captures-side';
 import { LivesPanel } from './twitch-side';
@@ -112,7 +113,7 @@ export function HuntSide({profiles,states,prefs,onPrefs,onClose,onSettings,focus
  const [seenFocus,setSeenFocus] = useState(focusId);
  if (seenFocus !== focusId) { setSeenFocus(focusId); if (focusId) setPick(focusId); }
  const [mode,setMode] = useState<Mode>('xp');
- const [tab,setTab] = useState<'cacar'|'mercado'|'loja'|'capturas'|'twitch'>('cacar');
+ const [tab,setTab] = useState<'cacar'|'mercado'|'pvp'|'loja'|'capturas'|'twitch'>('cacar');
  const [seenReq,setSeenReq] = useState(tabRequest?.n ?? 0);
  if (tabRequest && tabRequest.n !== seenReq) { setSeenReq(tabRequest.n); setTab(tabRequest.tab); } // "Ver" no aviso do RMT
  const [entries,setEntries] = useState<Record<string,Entry>>({});
@@ -208,10 +209,11 @@ export function HuntSide({profiles,states,prefs,onPrefs,onClose,onSettings,focus
    onLostPointerCapture={endDrag}
    onDoubleClick={() => resize(SIDE_DEFAULT)}
    onKeyDown={event => { const next = {ArrowLeft:prefs.width + 16,ArrowRight:prefs.width - 16,Home:SIDE_MAX,End:SIDE_MIN}[event.key]; if (next !== undefined) { event.preventDefault(); resize(next); } }}/>
-  <header className="side-head"><h2>{tab === 'mercado' ? 'Mercado' : tab === 'loja' ? 'Loja' : tab === 'capturas' ? 'Capturas' : tab === 'twitch' ? 'Lives' : 'Onde caçar?'}</h2><button className="icon" aria-label="Atualizar dados" title="Atualizar dados" disabled={!live || tab !== 'cacar'} onClick={() => setStamp(value => value + 1)}><Icon d={icons.reload}/></button><button className="icon" aria-label="Fechar lateral" title="Fechar (Ctrl+H)" onClick={onClose}><Icon d={icons.close}/></button></header>
+  <header className="side-head"><h2>{tab === 'mercado' ? 'Mercado' : tab === 'loja' ? 'Loja' : tab === 'capturas' ? 'Capturas' : tab === 'twitch' ? 'Lives' : tab === 'pvp' ? 'PvP' : 'Onde caçar?'}</h2><button className="icon" aria-label="Atualizar dados" title="Atualizar dados" disabled={!live || tab !== 'cacar'} onClick={() => setStamp(value => value + 1)}><Icon d={icons.reload}/></button><button className="icon" aria-label="Fechar lateral" title="Fechar (Ctrl+H)" onClick={onClose}><Icon d={icons.close}/></button></header>
   <div className="side-accounts" role="group" aria-label="Conta">{profiles.map(profile => {const s=states[profile.id] ?? '';return <button key={profile.id} className="tab" style={{'--c':profile.colorToken} as CSSProperties} aria-pressed={profile.id === id} title={profile.label} onClick={() => setPick(profile.id)}><El color={profile.colorToken}/><span className="name">{profile.label}</span><span className="st" data-state={s}><b/></span></button>;})}</div>
-  <div className="seg side-tabs" role="group" aria-label="Seção" style={{'--n':5,'--i':['cacar','mercado','loja','capturas','twitch'].indexOf(tab)} as CSSProperties}><button aria-pressed={tab === 'cacar'} onClick={() => setTab('cacar')}>Caçar</button><button aria-pressed={tab === 'mercado'} onClick={() => setTab('mercado')}>Mercado</button><button aria-pressed={tab === 'loja'} onClick={() => setTab('loja')}>Loja</button><button aria-pressed={tab === 'capturas'} onClick={() => setTab('capturas')}>Capturas</button><button aria-pressed={tab === 'twitch'} onClick={() => setTab('twitch')}>Lives</button></div>
+  <div className="seg side-tabs" role="group" aria-label="Seção" style={(i => ({'--n':6,'--i':i,'--col':i % 3,'--row':Math.floor(i / 3)}))(['cacar','mercado','pvp','loja','capturas','twitch'].indexOf(tab)) as CSSProperties}><button aria-pressed={tab === 'cacar'} onClick={() => setTab('cacar')}>Caçar</button><button aria-pressed={tab === 'mercado'} onClick={() => setTab('mercado')}>Mercado</button><button aria-pressed={tab === 'pvp'} onClick={() => setTab('pvp')}>PvP</button><button aria-pressed={tab === 'loja'} onClick={() => setTab('loja')}>Loja</button><button aria-pressed={tab === 'capturas'} onClick={() => setTab('capturas')}>Capturas</button><button aria-pressed={tab === 'twitch'} onClick={() => setTab('twitch')}>Lives</button></div>
   {tab === 'mercado' && <MarketPanel id={id} state={state} profiles={profiles}/>}
+  <PvpPanel id={id} live={live} active={tab === 'pvp'}/>
   <CapturesPanel profiles={profiles} active={tab === 'capturas'}/>
   <ShopPanel profiles={profiles} states={states} id={id} active={tab === 'loja'} restockRequest={tabRequest?.tab === 'loja' && tabRequest.profileId ? {profileId: tabRequest.profileId, n: tabRequest.n} : null}/>
   <LivesPanel profiles={profiles} active={tab === 'twitch'}/>
