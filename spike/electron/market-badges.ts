@@ -25,6 +25,8 @@ export interface BadgeDeps {
   visible: () => boolean;
   alerts?: () => MarketAlert[];
   onHit?: (hits: MarketAlertHit[]) => void;
+  /** IVs das fichas de anúncio já abertas pelo usuário (ver market-ivs.ts) */
+  enrich?: (listings: readonly MarketListing[]) => MarketListing[];
 }
 export function createMarketBadges(deps: BadgeDeps) {
   const accs = new Map<string, MarketAccumulator>();
@@ -65,7 +67,8 @@ export function createMarketBadges(deps: BadgeDeps) {
       prune(now);
       if (hits.length) deps.onHit?.(hits);
     }
-    if (badges) { await timed(target.run(badgeScript(badgesFor(scan,accumulated(acc,now),alerted),true)),SCRIPT_TIMEOUT_MS).catch(() => undefined); applied.add(id); }
+    const enrich = deps.enrich ?? ((list: readonly MarketListing[]) => [...list]);
+    if (badges) { await timed(target.run(badgeScript(badgesFor({...scan, listings:enrich(scan.listings)},enrich(accumulated(acc,now)),alerted),true)),SCRIPT_TIMEOUT_MS).catch(() => undefined); applied.add(id); }
     else if (applied.has(id)) { await timed(target.run(badgeScript([],false)),SCRIPT_TIMEOUT_MS).catch(() => undefined); applied.delete(id); }
   }
   async function tick() {

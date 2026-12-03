@@ -1,5 +1,6 @@
 // Prévia no navegador: finge o window.pokehub exposto por spike/electron/preload.ts. Só para desenvolvimento.
 import type { Profile, ProfileInput } from '../domain/profiles';
+import type { FaixaPvp, MetaLinha } from '../domain/pvp';
 import type { ExtensionInfo } from '../contracts/extensions';
 import type { NetworkInfo, NetworkMode } from '../contracts/network';
 import type { HuntRow, HuntSnapshot, HuntSprite } from '../contracts/hunt';
@@ -13,6 +14,7 @@ import { createMockStreams } from './mock-twitch';
 import { sanitizeAlert, type MarketAlert, type MarketAlertHit, type MarketAlertInput } from '../domain/market-alerts';
 
 type Result<T> = {ok: true; data: T} | {ok: false; error: string};
+const MOCK_META: MetaLinha[] = [['Charizard', ['FIRE', 'FLYING'], 20_322_551, 0.5017], ['Blastoise', ['WATER'], 13_822_603, 0.4979], ['Venusaur', ['GRASS', 'POISON'], 10_255_043, 0.4982], ['Tyranitar', ['ROCK', 'DARK'], 8_992_395, 0.517], ['Furious Scizor', ['BUG', 'STEEL'], 7_254_644, 0.494], ['Mega Manectric', ['ELECTRIC'], 40_108, 0.563]].map(([nome, tipos, partidas, winrate], i) => ({id: i + 1, nome: nome as string, looktype: null, tipos: tipos as string[], partidas: partidas as number, winrate: winrate as number, sobrevivencia: 0.45, danoPorEntrada: 14_000, abatesPorEntrada: 1.5}));
 const ok = <T>(data: T): Promise<Result<T>> => new Promise(resolve => setTimeout(() => resolve({ok: true, data}), 40));
 const params = new URLSearchParams(location.search);
 const empty = params.get('state') === 'empty';
@@ -171,6 +173,16 @@ window.pokehub = {
     locate: () => new Promise(resolve => setTimeout(() => resolve({ok:true,data:undefined}),1200)),
     stop: () => { const was = reading; stopRead = true; return ok(was); },
     onProgress: cb => on<Parameters<typeof cb>[0]>('market-progress', cb),
+    fichas: () => ok({"P1-L1": {caca: 78, pvp: 64, ivTotal: 151, ivs: {hp: 28, atk: 30, def: 22, spAtk: 12, spDef: 25, spd: 29}}, "P1-L2": {caca: 25, pvp: 34, ivTotal: 104, ivs: {hp: 15, atk: 1, def: 30, spAtk: 21, spDef: 20, spd: 17}}}),
+  },
+  pvp: {
+    meta: (faixa: FaixaPvp) => ok({temporada: '2026-11-29', faixa, total: 944, amostra: 166_000_000, linhas: MOCK_META}),
+    ranking: () => ok({mensal: {mes: '2026-11', situacao: 'pago', premiados: 2000, gemas: 5_913_200, usdtPorGema: 0.009, faixas: [{de: 1, ate: 100, gemas: 29_573, vagas: 100}, {de: 101, ate: 500, gemas: 3_696, vagas: 400}, {de: 501, ate: 2000, gemas: 985, vagas: 1500}], cortes: [{alvo: 100, pontos: 31_672, gemas: 29_573}, {alvo: 500, pontos: 26_129, gemas: 3_696}, {alvo: 2000, pontos: 18_331, gemas: 985}]}, ladder: {temporada: '2026-11-29', total: 19_717, cortes: [{alvo: 1, pontos: 6850, gemas: null}, {alvo: 100, pontos: 6100, gemas: null}, {alvo: 500, pontos: 5900, gemas: null}, {alvo: 2000, pontos: 5585, gemas: null}], top: []}, eu: null}),
+    colecao: () => ok({estado: 'ok' as const, pokemons: [
+      {chave: '1', nome: 'Charizard', nivel: 160, tipos: ['FIRE', 'FLYING'], potencia: 2, equipe: true, ivs: {hp: 20, atk: 25, def: 18, spAtk: 28, spDef: 15, spd: 22}},
+      {chave: '2', nome: 'Larvitar', nivel: 20, tipos: ['ROCK', 'GROUND'], potencia: 1, equipe: true, ivs: {hp: 15, atk: 1, def: 30, spAtk: 21, spDef: 20, spd: 17}},
+      {chave: '3', nome: 'Blastoise', nivel: 120, tipos: ['WATER'], potencia: 1, equipe: false, ivs: {hp: 27, atk: 27, def: 27, spAtk: 27, spDef: 27, spd: 27}},
+    ]}),
   },
   shop: {
     read: id => { const r = shop.read(id); return r; },

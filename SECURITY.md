@@ -25,7 +25,7 @@ Pasta de dados do app: `%APPDATA%\PokeHub` (Windows) ou `~/.config/PokeHub` (Lin
 
 ## O que sai do seu computador
 
-- **O jogo** (`pokeidle.io`) com a sua sessão, como em qualquer navegador; e o pedido público de retratos `https://pokeidle.io/tracker/api/sprites?lt=...`, feito pelo app **sem cookies**.
+- **O jogo** (`pokeidle.io`) com a sua sessão, como em qualquer navegador; e os pedidos públicos do tracker do jogo (retratos `https://pokeidle.io/tracker/api/sprites?lt=...` e, para a aba PvP e o cartão da ficha, `.../tracker/api/meta`, `.../ladder` e `.../mensal`), feitos pelo app **sem cookies**, com cache de 15 min.
 - **`accounts.google.com` / `discord.com`**, só quando você escolhe entrar com essas contas.
 - **Kick** (só nas contas em que você vincular a Kick): igual à Twitch, com sessão própria (`Partitions/pokehubkk-<uuid>`), quadro principal preso a `*.kick.com`, user agent sem a marca "Electron" (o Cloudflare da Kick barra), e a banda da janela escondida limitada pela emulação de rede do Chromium (`webContents.debugger` da própria janela; não abre porta de depuração). O login é lido pelo menu da conta na página (a Kick não tem cookie de nome).
 - **Twitch** (só nas contas em que você vincular a Twitch): a janela da Twitch daquela conta fala com `twitch.tv` e com os CDNs de vídeo, chat, anúncios e captcha que a própria página usa, como num navegador. A sessão da Twitch só aceita `https`/`wss`; o quadro principal só navega em `*.twitch.tv`; sem downloads, sem permissões e sem janelas novas. O PokéHub não lê nem guarda o token da Twitch: só confere se o cookie de login existe e lê o nome de usuário do cookie `login` para mostrar na tela.

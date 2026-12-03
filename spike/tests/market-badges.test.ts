@@ -39,7 +39,7 @@ describe('selos do RMT: pontuação', () => {
 describe('selos do RMT: script da página', () => {
   const ok: Badge = {id:'a1', name:'Venusaur', index:0, score:87, tier:'alto', best:true, rank:1, total:9};
   it('só passam valores validados', () => {
-    expect(sanitizeBadges([ok, {...ok, id:'"><script>'}, {...ok, score:101}, {...ok, tier:'x' as never}, {...ok, name:''}, {...ok, rank:10}])).toEqual([{...ok, alerta:false}]);
+    expect(sanitizeBadges([ok, {...ok, id:'"><script>'}, {...ok, score:101}, {...ok, tier:'x' as never}, {...ok, name:''}, {...ok, rank:10}])).toEqual([{...ok, alerta:false, iv:false}]);
   });
   it('o script gerado é JavaScript válido (ligado e desligado) e não interpola texto cru', () => {
     for (const script of [badgeScript([ok], true), badgeScript([], false), badgeScript([{...ok, name:'Mr. "Mime" </script>'}], true)]) expect(() => new Function(`return ${script}`)).not.toThrow();
