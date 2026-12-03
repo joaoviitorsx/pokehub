@@ -10,9 +10,12 @@ import { createAlertEngine, type AlertEngine, type AlertProfile, type CaptureSou
 import { createPush, type Push, type PushFetch } from './push';
 import { createActions, type AccountPort, type Actions, type ShopPort } from './actions';
 import { MAX_CAP_GOLD } from './store';
-import type { RemoteAlert, RemoteDevice, RemotePurchase, RemoteSpend, RemoteStatus } from '../contracts/remote';
+import type { RemoteInternetView, RemoteAlert, RemoteDevice, RemotePurchase, RemoteSpend, RemoteStatus } from '../contracts/remote';
 import { controlDialog } from './control-dialog';
 import { createScreen, type Screen, type ScreenTarget, type ScreenTiming } from './screen';
+import { createInternet, type Internet, type InternetCert } from './internet';
+import { duckNameOk } from './duckdns';
+import type { Fetch } from './acme';
 
 /** Confirmação NATIVA do sistema (fora da página): quem controla a janela do app não aprova sozinho. */
 export type NativeConfirm = (options: {title: string; message: string; detail: string; confirmLabel: string}) => Promise<boolean>;
@@ -29,7 +32,10 @@ export interface HubDeps {
   screen?: {target(profileId: string): ScreenTarget | null; forbidden?(): readonly unknown[]; onControl?(active: number): void; /** aviso no PC quando um celular começa a ver/controlar */ notify?(kind: 'tela' | 'controle', device: string, account: string): void; timing?: Partial<ScreenTiming>};
   /** Só para testes: troca a fábrica do servidor e os limites/tempos dele. */
   serverFactory?: (deps: ServerDeps) => RemoteServer; serverLimits?: ServerDeps['limits']; serverTiming?: ServerDeps['timing'];
+  /** Acesso pela internet (DuckDNS + Let's Encrypt, porta no roteador). `fetch` = `net.fetch` no app; `directory` só para testes (staging). */
+  internet?: {fetch: Fetch; notify(title: string, body: string): void; directory?: string; propagationMs?: number};
 }
+export type InternetView = RemoteInternetView;
 export class RemoteUserError extends Error {}
 const MSG_START = 'Não foi possível ligar o acesso remoto. Verifique se a porta está livre e se há rede privada (Wi-Fi de casa).';
 const MSG_NO_NET = 'Sem rede privada (Wi-Fi de casa) disponível. Conecte-se à rede de casa e marque-a como Privada.';
@@ -74,6 +80,20 @@ export function createRemoteHub(deps: HubDeps) {
   }
   const screen: Screen | null = deps.screen ? createScreen({accounts: () => deps.api.accounts(), target: deps.screen.target, forbidden: deps.screen.forbidden, device: id => store.getDevice(id), pinSet: () => store.getPinHash() !== null, actionsDisabled: () => store.getActionsDisabled(), checkPin: (id, value) => pin.check(id, value), audit: (id, action, detail) => audit(id, action, detail), now, onChange: () => { if (!screenTimer) { screenTimer = setTimeout(() => { screenTimer = undefined; changed(); }, 100); screenTimer.unref(); } }, onControl: deps.screen.onControl, notify: deps.screen.notify, timing: deps.screen.timing}) : null; // mudanças de estado da tela chegam em rajada: 1 aviso por 100 ms
 
+  // --- Internet: o certificado pronto abre (ou troca, ou fecha) o listener público; tudo pela fila serial ---
+  let inetListenError: string | null = null;
+  const applyCert = (cert: InternetCert | null) => void serial(async () => {
+    if (!server) return;
+    const cfg = store.getInet();
+    if (!cert || !cfg.enabled) { if (server.internetListening()) { await server.closeInternet(); audit(null, 'internet_fechada'); } changed(); return; }
+    try {
+      if (server.internetListening()) server.setInternetCert(cert);
+      else { await server.listenInternet(allowLoopback ? bound : bound.filter(b => b !== LOOPBACK), cfg.port, cert.host, cert); inetListenError = null; audit(null, 'internet_aberta', `${cert.host}:${cfg.port}`); }
+    } catch { inetListenError = `Não foi possível abrir a porta ${cfg.port}. Veja se outro programa a usa.`; }
+    changed();
+  });
+  const inet: Internet | null = deps.internet ? createInternet({dir: join(deps.dir, 'internet'), box: deps.secretBox, fetch: deps.internet.fetch, config: () => store.getInet(), onCert: applyCert, onChanged: changed, now, directory: deps.internet.directory, propagationMs: deps.internet.propagationMs}) : null;
+
   /** Fila serial: ligar, desligar e reiniciar nunca se sobrepõem. */
   const serial = <T>(task: () => Promise<T>): Promise<T> => { const run = chain.then(task, task); chain = run.then(() => undefined, () => undefined); return run; };
   const baseUrl = () => addresses[0] ? `https://${addresses[0]}:${port}` : null;
@@ -99,7 +119,8 @@ export function createRemoteHub(deps: HubDeps) {
     const binds = [...sel.binds, ...(allowLoopback ? [LOOPBACK] : [])];
     let set: CertResult;
     try { set = ensureCerts(join(deps.dir), binds.map(b => b.address), {...deps.certOptions, box: deps.secretBox, subnets: sel.subnets}); } catch { error = MSG_START; changed(); throw new RemoteUserError(MSG_START); } // as chaves ficam só em disco (0600, cifradas quando possível)
-    const created = (deps.serverFactory ?? createRemoteServer)({store, certs: () => set, api: deps.api, pairing, confirmPair, onContested: () => { if (request) { request.contested = true; audit(null, 'pareamento_contestado', request.info.ip); changed(); } }, uiDir: deps.uiDir, iconPath: deps.iconPath, now, alerts: engine ?? undefined, actions: actions ?? undefined, screen: screen ?? undefined, onActivity: () => engine?.update(), limits: deps.serverLimits, timing: deps.serverTiming});
+    const created = (deps.serverFactory ?? createRemoteServer)({store, certs: () => set, api: deps.api, pairing, confirmPair, onContested: () => { if (request) { request.contested = true; audit(null, 'pareamento_contestado', request.info.ip); changed(); } }, uiDir: deps.uiDir, iconPath: deps.iconPath, now, alerts: engine ?? undefined, actions: actions ?? undefined, screen: screen ?? undefined, onActivity: () => engine?.update(), limits: deps.serverLimits, timing: deps.serverTiming,
+      inet: deps.internet ? {host: () => inet?.cert()?.host ?? null, port: () => store.getInet().port, pin: {check: (id, value) => pin.check(id, value)}, notify: deps.internet.notify} : undefined});
     let listened: number;
     try { listened = await created.listen(binds, deps.portOverride ?? store.getPort()); } catch { error = MSG_START; changed(); throw new RemoteUserError(MSG_START); }
     if (!alive()) { await created.close(); return; } // desligaram (ou outra geração assumiu) enquanto abria a porta
@@ -108,12 +129,14 @@ export function createRemoteHub(deps: HubDeps) {
     netLabel = sel.label; if (set.caRegenerated) { caNotice = 'A rede mudou e o certificado do PokéHub foi refeito. Reinstale o certificado no celular ao parear.'; audit(null, 'ca_refeita', sel.subnets.join(',')); }
     server.sweepExpired();
     audit(null, 'acesso_remoto_ligado', sel.label);
+    if (store.getInet().enabled) inet?.start();
     changed();
   }
   async function stopServer(): Promise<void> {
     pairing.cancel();
     request?.settle(false);
     actions?.clearElevations(); // desligar, trocar de rede ou reiniciar: ninguém continua "elevado"
+    inet?.stop();
     const current = server; server = null;
     await current?.close();
     changed();
@@ -223,7 +246,7 @@ export function createRemoteHub(deps: HubDeps) {
       store.setCanControl(id, value); if (!value) screen?.endDeviceControl(id, 'permissao');
       audit(id, value ? 'pode_controlar_ligado' : 'pode_controlar_desligado', device.name); changed(); return self.devices();
     },
-    devices: (): RemoteDevice[] => store.listDevices().map(d => ({...d, push: store.pushCount(d.id)})),
+    devices: (): RemoteDevice[] => store.listDevices().map(d => ({...d, push: store.pushCount(d.id), inet: store.inetRow(d.id)?.hash != null})),
     /** Últimos alertas (histórico do banco), para o painel do PC. */
     alerts: (limit = 20): RemoteAlert[] => store.listAlerts(limit),
     /** Relatório de estado de uma conta (alimenta "conta caiu/voltou"). */
@@ -249,6 +272,44 @@ export function createRemoteHub(deps: HubDeps) {
       if (value > old && !await confirmNative({title: 'PokéHub — teto diário do celular', message: `Aumentar o teto diário de compras pelo celular para ${value.toLocaleString('pt-BR')} de ouro por conta?`, detail: 'Um aparelho com permissão poderá gastar mais ouro por dia (sempre com PIN). Todas as elevações de PIN serão encerradas.', confirmLabel: 'Aumentar'})) return old;
       store.setDailyCapGold(value); if (value > old) actions?.clearElevations();
       audit(null, 'teto_diario', `${old} → ${value} de ouro por conta`); changed(); return value;
+    },
+    /** Painel "Pela internet" do PC. */
+    internet(): InternetView | null {
+      if (!inet) return null;
+      return {...inet.status(), listening: server?.internetListening() ?? false, listenError: inetListenError, pinSet: store.getPinHash() !== null, lanRunning: server?.listening() ?? false};
+    },
+    /** Nome DuckDNS, token e porta (só com a internet desligada); token null apaga. */
+    setInternetConfig(v: unknown): InternetView | null {
+      if (!inet) throw new RemoteUserError('Indisponível.');
+      if (typeof v !== 'object' || v === null) throw new RemoteUserError('Pedido inválido.');
+      const o = v as Record<string, unknown>;
+      if (store.getInet().enabled) throw new RemoteUserError('Desligue o acesso pela internet antes de mudar a configuração.');
+      if (o.name !== undefined) { const name = typeof o.name === 'string' ? o.name.trim().toLowerCase().replace(/\.duckdns\.org$/, '') : ''; if (!duckNameOk(name)) throw new RemoteUserError('Nome do DuckDNS inválido (só o começo, ex.: meupokehub).'); store.setInet({name}); }
+      if (o.port !== undefined) { if (!validPort(o.port) || o.port === store.getPort()) throw new RemoteUserError('Porta inválida (1024–65535, diferente da porta da rede de casa).'); store.setInet({port: o.port}); }
+      if (o.token !== undefined) { try { inet.setToken(o.token === null ? null : typeof o.token === 'string' ? o.token.trim() : o.token); } catch { throw new RemoteUserError('Token do DuckDNS inválido (copie o "token" da página do DuckDNS).'); } }
+      audit(null, 'internet_config', store.getInet().name); changed(); return self.internet();
+    },
+    /** Ligar exige PIN definido, acesso remoto ligado, nome e token; passa por confirmação nativa. Desligar fecha a porta e derruba as sessões. */
+    async setInternetEnabled(value: unknown): Promise<InternetView | null> {
+      if (!inet || typeof value !== 'boolean') throw new RemoteUserError('Pedido inválido.');
+      if (value) {
+        const cfg = store.getInet();
+        if (!server) throw new RemoteUserError('Ligue o acesso remoto (rede de casa) primeiro.');
+        if (store.getPinHash() === null) throw new RemoteUserError('Defina o PIN antes: ele é pedido em toda entrada pela internet.');
+        if (!cfg.name || !inet.tokenSet()) throw new RemoteUserError('Preencha o nome e o token do DuckDNS.');
+        if (!await confirmNative({title: 'PokéHub — acesso pela internet', message: `Abrir o PokéHub na internet em ${cfg.name}.duckdns.org:${cfg.port}?`, detail: `O endereço fica visível para qualquer um na internet. Só entra um aparelho já pareado em casa que você ativar, e com o PIN a cada entrada; quem tentar sem aparelho é banido por 1 hora. Encaminhe a porta ${cfg.port} (TCP) do roteador para este PC. Ao ligar, você aceita os termos da Let's Encrypt (certificado grátis).`, confirmLabel: 'Abrir'})) return self.internet();
+        store.setInet({enabled: true}); audit(null, 'internet_ligada', `${cfg.name}:${cfg.port}`);
+        inet.start();
+      } else {
+        store.setInet({enabled: false}); store.clearInet(); inet.stop(); server?.dropInternetSessions(); audit(null, 'internet_desligada'); // desfaz as ativações: ao religar, cada aparelho ativa de novo
+      }
+      changed(); return self.internet();
+    },
+    internetRetry: async (): Promise<void> => { if (!inet || !store.getInet().enabled || !server) throw new RemoteUserError('Ligue o acesso pela internet primeiro.'); await inet.retry(); },
+    /** Tira o acesso pela internet de um aparelho (continua pareado na rede de casa). */
+    revokeInternet(id: unknown): RemoteDevice[] {
+      if (typeof id !== 'string' || !store.getDevice(id)) throw new RemoteUserError('Aparelho não encontrado.');
+      store.setInetHash(id, null); server?.dropInternetSessions(id); audit(id, 'internet_revogada', store.getDevice(id)?.name ?? null); changed(); return self.devices();
     },
     setPort(value: unknown): void { if (!validPort(value)) throw new RemoteUserError('Porta inválida.'); store.setPort(value); },
     publish: (event: string, data: unknown) => server?.publish(event, data),

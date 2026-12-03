@@ -200,3 +200,38 @@ input[type=number]:focus-visible, select:focus-visible { outline: 2px solid var(
 .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 auto var(--sp-3); max-width: 340px; }
 .key { min-height: 62px; font-size: 26px; font-variant-numeric: tabular-nums; } .key.sub { font-size: 13px; }
 .toggle.rem, .toggle.lite { grid-template-columns: 1fr auto; } .rem small { display: block; }
+
+/* ---------- v1.4: início estilo app (resumo do dia + cartões de conta com atalhos) ---------- */
+.hero { display: grid; gap: var(--sp-3); padding: var(--sp-4); border-radius: 12px; background: linear-gradient(var(--pi-mad-quente), var(--pi-mad) 60%, var(--pi-mad-base)); box-shadow: inset 0 0 0 2px var(--pi-mad-linha), inset 0 3px 0 #fff2, 0 3px 0 var(--pi-mad-linha); animation: rise var(--dur, .25s) var(--slide) backwards; }
+.hero-hi { margin: 0; font: 700 15px/1.3 var(--fonte-titulo); color: var(--pi-sobre); text-shadow: 0 2px 0 var(--pi-mad-linha); }
+.hero-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); margin: 0; }
+.hero-stats div { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--pi-vao); box-shadow: inset 0 0 0 2px var(--pi-mad-linha), 0 1px 0 var(--pi-mad-luz2); }
+.hero-stats dt { font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--pi-vao-dim); }
+.hero-stats dd { margin: 0; font: 800 26px/1.1 var(--fonte-titulo); color: var(--pi-sobre); font-variant-numeric: tabular-nums; }
+.hero-stats dd small { font-size: 15px; color: var(--pi-vao-dim); }
+.hero-stats [data-tone=ok] dd { color: var(--pi-verde, #6fd08a); } .hero-stats [data-tone=bad] dd { color: var(--pi-vermelho-txt); } .hero-stats [data-tone=gold] dd { color: var(--pi-ouro-luz); }
+@media (min-width: 520px) { .hero-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.sect { margin: var(--sp-2) 2px 0; font: 800 12px/1 var(--fonte-titulo); letter-spacing: .6px; text-transform: uppercase; color: var(--pi-sobre-dim, var(--pi-vao-dim)); }
+.acards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.acard { display: grid; gap: var(--sp-2); padding: 10px 10px 10px 14px; border-radius: 12px; background: var(--pi-vao); box-shadow: inset 5px 0 0 var(--c), inset 0 0 0 2px var(--pi-mad-linha), 0 2px 0 var(--pi-mad-linha); animation: rise var(--dur, .25s) var(--slide) backwards; }
+.acard[data-tone=bad] { box-shadow: inset 5px 0 0 var(--c), inset 0 0 0 2px var(--pi-vermelho, #d8574a), 0 2px 0 var(--pi-mad-linha); }
+.acard-head { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 48px; padding: 4px 2px; text-align: left; text-transform: none; text-shadow: none; --face: none; background: none; box-shadow: none; color: inherit; }
+.acard-name { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.acard-name strong { display: flex; align-items: center; gap: 8px; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--pi-campo, #231520); box-shadow: inset 0 0 0 1px var(--pi-mad-linha); color: var(--pi-vao-dim); }
+.pill::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.pill[data-tone=ok] { color: var(--pi-verde, #6fd08a); } .pill[data-tone=bad] { color: var(--pi-vermelho-txt); } .pill[data-tone=wait] { color: var(--pi-ouro-luz); }
+.acard-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 2px; font-size: 12px; color: var(--pi-vao-dim); }
+.acard-stats b { font-size: 15px; color: var(--pi-sobre); font-variant-numeric: tabular-nums; }
+.acard-stats [data-gold] b { color: var(--pi-ouro-luz); }
+.acard-go { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.acard-go button { min-height: 44px; font-size: 12px; }
+.tabs button { position: relative; }
+.badge { position: absolute; top: 2px; right: calc(50% - 26px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font: 800 10px/18px var(--fonte); font-style: normal; color: #fff; background: #e0574a; box-shadow: 0 0 0 2px var(--pi-mad-linha); text-shadow: none; }
+.via { padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: var(--pi-ouro-esc, #3a2600); background: var(--pi-ouro-luz); box-shadow: 0 0 0 2px var(--pi-mad-linha); }
+.top .stamp { margin-left: auto; }
+/* segmentados em uma linha (estilo app): abas da conta e filtros dentro dos cartões */
+.subtabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px; border-radius: 12px; background: var(--pi-vao); box-shadow: inset 0 0 0 2px var(--pi-mad-linha); }
+.subtabs button { min-height: 44px; }
+.card .seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); }
+.card .seg button { min-width: 0; padding-inline: 4px; font-size: 11px; }

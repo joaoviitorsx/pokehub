@@ -1,7 +1,7 @@
 # Acesso remoto pelo celular — plano (2026-11-23)
 
 ## Decisões do usuário (2026-11-23)
-- **Rede:** só no Wi-Fi de casa (LAN). Nada de Tailscale ou Cloudflare por enquanto.
+- **Rede:** só no Wi-Fi de casa (LAN). Nada de Tailscale ou Cloudflare por enquanto. *(Atualizado em 2026-12-03: acesso pela internet opcional, ver "Pela internet".)*
 - **Vínculo:**
   1. O hub mostra um **código de pareamento** com 8 caracteres, válido por 2 min, junto com o endereço `https://<ip-do-pc>:<porta>` e o QR desse endereço.
   2. O celular abre o endereço e digita o código.
@@ -16,6 +16,25 @@
   - o acesso desliga sozinho se a rede ativa mudar para uma desconhecida (perfil Público ou SSID diferente, quando detectável).
 
 (O restante deste documento continua valendo; as opções Tailscale e Cloudflare ficam para o futuro.)
+
+## Pela internet (v1.4.0, decisão de 2026-12-03)
+
+**Decisão do usuário:** abrir uma porta no roteador (não Tailscale/Cloudflare), com cada parte revisada e endurecida, e um PIN logo ao entrar. Endereço fixo e grátis pelo **DuckDNS**, certificado de verdade pela **Let's Encrypt** (DNS-01 pelo TXT do DuckDNS, sem instalar CA no celular). Só entra **aparelho já pareado em casa**; pareamento nunca pela internet.
+
+**Como funciona:**
+- O listener da LAN não muda. A internet é um **segundo listener** (`listenInternet`), desligado por padrão, na porta escolhida (padrão 47443), nos mesmos IPs da rede de casa (o roteador encaminha para eles). Só sobe com o acesso remoto ligado, o PIN definido, nome e token do DuckDNS e o certificado emitido; ligar passa por confirmação nativa no PC.
+- `spike/remote/internet.ts`: atualiza o IP no DuckDNS a cada 5 min e emite/renova o certificado (renova com 1/3 da validade restante; falhas esperam 15 min → 1 h → 6 h → 24 h). Token do DuckDNS, chave da conta ACME e chave do servidor ficam em `<userData>/remote/internet/`, cifrados com o `safeStorage` quando há. O certificado renovado entra sem derrubar conexões (`setSecureContext`).
+- `spike/remote/acme.ts`: cliente RFC 8555 próprio (ES256, sem dependência), só segue URLs https da mesma origem do diretório; corpo ≤ 64 KB, 20 s por pedido; certificado de outro nome (nome trocado) nunca é servido; apaga o TXT no fim, mesmo com erro.
+
+**Quem entra:**
+1. Em casa, no app do celular, "Ativar fora de casa" pede o PIN e o PC devolve um **link de uso único** (`/ativar?t=…`, 30 min, 3 a cada 10 min por aparelho; o PC avisa).
+2. Abrir o link pela internet troca-o por um cookie **só da internet** (`__Host-phi`, hash no banco, coluna `inet_hash`), diferente do cookie da LAN.
+3. Toda sessão pede o **PIN** (`/api/inet/unlock`): sessão só na memória (`__Host-phs`), 8 h no máximo e 30 min parada; mesmos bloqueios do PIN das ações (5 erros bloqueiam, ciclo seguinte revoga; 10 no dia desligam ações **e** a entrada pela internet). Cada entrada avisa no PC (notificação + auditoria com IP).
+4. "Bloquear" no celular, "Tirar acesso pela internet" ou revogar o aparelho derrubam na hora as sessões, os fluxos SSE e a tela abertos pela internet; a sessão vencida (8 h ou 30 min parada) também fecha a tela e o SSE no batimento seguinte. **Desligar a internet no PC desfaz todas as ativações** (ao religar, cada aparelho ativa de novo).
+
+**Quem não tem aparelho:** nome (`Host`) errado, sem cookie ou link inválido → 404 sem o app nem a tela de PIN; **20 tentativas em 10 min banem o IP por 1 h** (o soquete some). Limites: 4 conexões por IP e 32 no total; conexão que não manda pedido em 10 s cai e conta como tentativa (exceto IP que entrou com aparelho na última hora); WebSocket sem aparelho também é 404 e conta; 120 req/min por IP, os mesmos tempos de cabeçalho/requisição da LAN, TLS 1.2+, HSTS. Pareamento, CA e `/api/pair/wait` respondem 404 pela internet.
+
+**Limites honestos:** o endereço fica público (varreduras chegam ao TLS); o PIN tem 6 dígitos (o bloqueio por aparelho e a exigência do cookie do aparelho é que tornam a força bruta inviável); quem tiver o celular desbloqueado com sessão aberta entra por até 30 min parado; CGNAT da operadora impede o acesso de fora; o PC precisa de IP fixo na rede (reserva de DHCP).
 
 ## PokéHub Mobile: gerenciamento completo para farmar (2026-11-23)
 
@@ -377,3 +396,5 @@ Cada alerta pode ser ligado ou desligado. Alertas repetidos são agrupados, no m
 - Se o PC dorme: o hub precisa impedir a suspensão do sistema enquanto houver contas farmando (`powerSaveBlocker`, opcional e ligado por padrão quando o acesso remoto estiver ativo).
 - Se o jogo bloqueia a mesma conta logada em dois lugares.
 - iOS: Web Push só funciona com a PWA instalada na tela inicial.
+
+**Revisão de segurança (2026-12-03, independente):** nenhum caminho sem aparelho chega ao app, ao pareamento, à CA ou às rotas da LAN. Corrigido o que ela apontou: tela aberta pela internet sobrevivendo à sessão; conexões ociosas esgotando as 32 vagas sem banimento; upgrade de WebSocket respondendo 403 (revelava o app) sem contar tentativa; desligar não desfazia ativações; lista de banidos zerada com mais de 5.000 IPs (agora sai o mais antigo) e limitador sem teto de memória (agora 10 mil chaves); certificado do nome antigo servido após renomear; ACME sem prazo por pedido.

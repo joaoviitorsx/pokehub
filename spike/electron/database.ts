@@ -5,9 +5,9 @@ export function openDatabase(path: string): Database {
   const db = new DatabaseSync(path);
   try {
     const version = db.prepare('PRAGMA user_version').get()?.user_version;
-    if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7 && version !== 8 && version !== 9 && version !== 10 && version !== 11 && version !== 12 && version !== 13 && version !== 14 && version !== 15 && version !== 16 && version !== 17 && version !== 18) throw new Error('Versão de banco incompatível');
+    if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7 && version !== 8 && version !== 9 && version !== 10 && version !== 11 && version !== 12 && version !== 13 && version !== 14 && version !== 15 && version !== 16 && version !== 17 && version !== 18 && version !== 19) throw new Error('Versão de banco incompatível');
     db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON'); // NORMAL é o recomendado com WAL: sem corromper, grava bem mais rápido // as cascatas do Grindolino dependem das FKs em toda conexão
-    if (version < 18) {
+    if (version < 19) {
       db.exec('BEGIN IMMEDIATE');
       try {
         if (version === 0) db.exec('CREATE TABLE profiles (id TEXT PRIMARY KEY, label TEXT NOT NULL, emailLabel TEXT NOT NULL, characterName TEXT NOT NULL, colorToken TEXT NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)');
@@ -65,7 +65,12 @@ export function openDatabase(path: string): Database {
         if (!db.prepare("SELECT 1 FROM pragma_table_info('workspace_settings') WHERE name='ext_dismissed'").get()) db.exec("ALTER TABLE workspace_settings ADD COLUMN ext_dismissed TEXT NOT NULL DEFAULT '[]'");
         // v18 (1.1.2): reposição assistida — mínimos de estoque por categoria (JSON validado ao ler). Reentrante.
         if (!db.prepare("SELECT 1 FROM pragma_table_info('workspace_settings') WHERE name='stock_rules'").get()) db.exec("ALTER TABLE workspace_settings ADD COLUMN stock_rules TEXT NOT NULL DEFAULT '{}'");
-        db.exec('PRAGMA user_version=18; COMMIT');
+        // v19 (1.4.0): acesso pela internet (DuckDNS + Let's Encrypt, porta no roteador). Desligado por padrão; token de internet por aparelho
+        // (só o hash), separado do token da rede de casa, e o link de ativação de uso único. Reentrante.
+        const col = (table: string, name: string, def: string) => { if (!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`).get(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${def}`); };
+        col('workspace_settings', 'remote_inet_enabled', 'INTEGER NOT NULL DEFAULT 0'); col('workspace_settings', 'remote_inet_name', 'TEXT'); col('workspace_settings', 'remote_inet_port', 'INTEGER NOT NULL DEFAULT 47443');
+        col('remote_devices', 'inet_hash', 'TEXT'); col('remote_devices', 'inet_link_hash', 'TEXT'); col('remote_devices', 'inet_link_until', 'INTEGER NOT NULL DEFAULT 0');
+        db.exec('PRAGMA user_version=19; COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
     }
     return db;

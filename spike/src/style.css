@@ -1154,3 +1154,12 @@ select:disabled { opacity: .5; cursor: not-allowed; }
 .boss-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .boss-list small { white-space: normal; }
 .ct-total small { white-space: normal; line-height: 1.2; }
+
+/* ---------- v1.4: acesso pela internet (Gerenciar → Acesso remoto) ---------- */
+.rm-inet-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.rm-inet-form label { display: grid; gap: 4px; }
+.rm-inet-form input { width: 100%; letter-spacing: normal; }
+.rm-inet-form button { grid-column: 1 / -1; justify-self: start; }
+.rm-inet .acc, .acc-list .acc > small { display: grid; }
+.rm-inet .acc { gap: 4px; }
+.rm-inet code { word-break: break-all; }
