@@ -1,4 +1,7 @@
 // Prévia no navegador: finge o window.pokehub exposto por spike/electron/preload.ts. Só para desenvolvimento.
+import TRACKER from './tracker-fixture.json';
+import { sanitizeGolpes, sanitizeGuerra, sanitizeGuilds, sanitizeJogador, sanitizePokemon } from '../domain/pvp-tracker';
+import { AGENDA_PADRAO, type AgendaTipo } from '../domain/agenda';
 import type { Profile, ProfileInput } from '../domain/profiles';
 import type { FaixaPvp, MetaLinha } from '../domain/pvp';
 import type { ExtensionInfo } from '../contracts/extensions';
@@ -34,6 +37,7 @@ const states: Record<string, string> = {[uid(1)]: 'ready', [uid(2)]: 'loading', 
 if (params.get('allready') === '1') for (const key of Object.keys(states)) states[key] = 'ready'; // ?allready=1: todas as contas prontas
 let preferences: 'grid' | 'focus-first' = 'grid';
 let marketBadges = true;
+let agendaOn: AgendaTipo[] = [...AGENDA_PADRAO];
 let fichaReview = true;
 const mockTeam = () => {
   const m = (chave: string, nome: string, nivel: number, tipos: string[], v: [number, number, number], extra: Partial<{ativo: boolean; equipe: boolean; potencia: number}> = {}) => ({chave, nome, nivel, tipos, ativo: false, equipe: true, potencia: 2, sprite: null, tipoDoDia: tipos.includes('FIGHTING'),
@@ -173,15 +177,24 @@ window.pokehub = {
     locate: () => new Promise(resolve => setTimeout(() => resolve({ok:true,data:undefined}),1200)),
     stop: () => { const was = reading; stopRead = true; return ok(was); },
     onProgress: cb => on<Parameters<typeof cb>[0]>('market-progress', cb),
+    medianas: (keys: string[]) => ok(Object.fromEntries(keys.slice(0, 3).map((k, i) => [k, {mediana: [260_000, 700_000, 12_000][i]!, n: 5 + i}]))),
     fichas: () => ok({"P1-L1": {caca: 78, pvp: 64, ivTotal: 151, ivs: {hp: 28, atk: 30, def: 22, spAtk: 12, spDef: 25, spd: 29}}, "P1-L2": {caca: 25, pvp: 34, ivTotal: 104, ivs: {hp: 15, atk: 1, def: 30, spAtk: 21, spDef: 20, spd: 17}}}),
   },
+  agenda: {get: () => ok([...agendaOn]), set: (on: AgendaTipo[]) => { agendaOn = on; return ok(on); }},
   pvp: {
     meta: (faixa: FaixaPvp) => ok({temporada: '2026-11-29', faixa, total: 944, amostra: 166_000_000, linhas: MOCK_META}),
     ranking: () => ok({mensal: {mes: '2026-11', situacao: 'pago', premiados: 2000, gemas: 5_913_200, usdtPorGema: 0.009, faixas: [{de: 1, ate: 100, gemas: 29_573, vagas: 100}, {de: 101, ate: 500, gemas: 3_696, vagas: 400}, {de: 501, ate: 2000, gemas: 985, vagas: 1500}], cortes: [{alvo: 100, pontos: 31_672, gemas: 29_573}, {alvo: 500, pontos: 26_129, gemas: 3_696}, {alvo: 2000, pontos: 18_331, gemas: 985}]}, ladder: {temporada: '2026-11-29', total: 19_717, cortes: [{alvo: 1, pontos: 6850, gemas: null}, {alvo: 100, pontos: 6100, gemas: null}, {alvo: 500, pontos: 5900, gemas: null}, {alvo: 2000, pontos: 5585, gemas: null}], top: []}, eu: null}),
+    jogador: (nick: string) => ok(nick.toLowerCase().startsWith('x') ? null : sanitizeJogador(TRACKER.jogador)),
+    pokemon: () => ok(sanitizePokemon(TRACKER.pokemon)!),
+    golpes: () => ok(sanitizeGolpes(TRACKER.golpes)!),
+    guild: () => ok({guilds: sanitizeGuilds(TRACKER.guilds)!, guerra: sanitizeGuerra(TRACKER.guerra)}),
     colecao: () => ok({estado: 'ok' as const, pokemons: [
       {chave: '1', nome: 'Charizard', nivel: 160, tipos: ['FIRE', 'FLYING'], potencia: 2, equipe: true, ivs: {hp: 20, atk: 25, def: 18, spAtk: 28, spDef: 15, spd: 22}},
       {chave: '2', nome: 'Larvitar', nivel: 20, tipos: ['ROCK', 'GROUND'], potencia: 1, equipe: true, ivs: {hp: 15, atk: 1, def: 30, spAtk: 21, spDef: 20, spd: 17}},
       {chave: '3', nome: 'Blastoise', nivel: 120, tipos: ['WATER'], potencia: 1, equipe: false, ivs: {hp: 27, atk: 27, def: 27, spAtk: 27, spDef: 27, spd: 27}},
+      {chave: '4', nome: 'Mega Sceptile', nivel: 700, tipos: ['GRASS', 'DRAGON'], potencia: 3, equipe: true, ivs: {hp: 22, atk: 20, def: 18, spAtk: 30, spDef: 21, spd: 25}},
+      {chave: '5', nome: 'Gyarados', nivel: 340, tipos: ['WATER', 'FLYING'], potencia: 2, equipe: true, ivs: {hp: 25, atk: 29, def: 20, spAtk: 10, spDef: 22, spd: 24}},
+      {chave: '6', nome: 'Pikachu', nivel: 90, tipos: ['ELECTRIC'], potencia: 1, equipe: true, ivs: {hp: 12, atk: 14, def: 10, spAtk: 18, spDef: 11, spd: 30}},
     ]}),
   },
   shop: {

@@ -115,6 +115,7 @@ contextBridge.exposeInMainWorld('pokehub', {
     },
     stop: (id: string) => ipcRenderer.invoke('market:stop',id),
     fichas: () => ipcRenderer.invoke('market:fichas'),
+    medianas: (keys: string[]) => ipcRenderer.invoke('market:medianas',keys),
     locate: (id: string,req: unknown) => ipcRenderer.invoke('market:locate',id,req),
     onProgress: (callback: (progress: unknown) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, progress: unknown) => callback(progress);
@@ -187,6 +188,14 @@ contextBridge.exposeInMainWorld('pokehub', {
     meta: (faixa: string) => ipcRenderer.invoke('pvp:meta',faixa),
     ranking: (nick: string) => ipcRenderer.invoke('pvp:ranking',nick),
     colecao: (id: string) => ipcRenderer.invoke('pvp:colecao',id),
+    jogador: (nick: string) => ipcRenderer.invoke('pvp:jogador',nick),
+    pokemon: (id: number) => ipcRenderer.invoke('pvp:pokemon',id),
+    golpes: (faixa: string) => ipcRenderer.invoke('pvp:golpes',faixa),
+    guild: () => ipcRenderer.invoke('pvp:guild'),
+  },
+  agenda: {
+    get: () => ipcRenderer.invoke('agenda:get'),
+    set: (on: string[]) => ipcRenderer.invoke('agenda:set',on),
   },
   ficha: {
     review: () => ipcRenderer.invoke('ficha:review'),

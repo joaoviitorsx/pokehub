@@ -14,11 +14,11 @@ export interface FaixaPremio { de: number; ate: number; gemas: number; vagas: nu
 export interface MensalLinha { posicao: number; nick: string; pontos: number; gemas: number }
 export interface Mensal { mes: string; situacao: string; premiados: number; gemas: number; usdtPorGema: number | null; faixas: FaixaPremio[]; linhas: MensalLinha[] }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const num = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : null;
-const int = (v: unknown, min: number, max: number) => { const n = num(v, min, max); return n !== null && Number.isInteger(n) ? n : null; };
-const txt = (v: unknown, max = 40) => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, max) : '';
-const TIPO = /^[A-Z]{3,12}$/;
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const num = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : null;
+export const int = (v: unknown, min: number, max: number) => { const n = num(v, min, max); return n !== null && Number.isInteger(n) ? n : null; };
+export const txt = (v: unknown, max = 40) => typeof v === 'string' ? v.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, max) : '';
+export const TIPO = /^[A-Z]{3,12}$/;
 
 export function sanitizeMeta(raw: unknown, faixa: FaixaPvp): Meta | null {
   if (!isRecord(raw) || !Array.isArray(raw.linhas)) return null;
