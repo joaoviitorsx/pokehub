@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { qrMatrix, qrPath } from '../domain/qr';
 import { cleanCapInput, parseCapInput } from './cap-input';
 import { RemoteControlPerm } from './remote-control-perm';
+import { RemoteInternet } from './remote-internet';
 import type { RemoteAlert, RemoteAuditEntry, RemoteDevice, RemotePurchase, RemoteRequest, RemoteSpend, RemoteStatus } from '../contracts/remote';
 
 type Result<T> = {ok: true; data: T} | {ok: false; error: string};
@@ -13,12 +14,12 @@ interface RemoteClient {
   allowNetwork(): Promise<Result<RemoteStatus>>; revealCode(): Promise<Result<RemoteStatus>>; setCanAct(id: string, value: boolean): Promise<Result<RemoteDevice[]>>;
   reenableActions(): Promise<Result<RemoteStatus>>; dismissNotice(): Promise<Result<RemoteStatus>>;
   pushTest(id: string): Promise<Result<{sent: number}>>; alerts(): Promise<Result<RemoteAlert[]>>;
-  purchases(): Promise<Result<PurchasesInfo>>; setCap(value: number): Promise<Result<PurchasesInfo>>;
+  purchases(): Promise<Result<PurchasesInfo>>; setCap(value: number): Promise<Result<PurchasesInfo>>; internetRevoke(id: string): Promise<Result<RemoteDevice[]>>;
 }
 interface PurchasesInfo { purchases: RemotePurchase[]; spend: RemoteSpend[]; capGold: number }
 const client = () => (window.pokehub as unknown as {remote: RemoteClient}).remote;
 const ALERT_ICON: Record<string, string> = {shiny: '✨', p5: 'P5', recorde: 'Recorde', nota: 'Nota', conta_caiu: 'Conta caiu', conta_voltou: 'Conta voltou'};
-const AUDIT_TEXT: Record<string, string> = {loja_leitura: 'Loja lida pelo celular', loja_plano: 'Plano de compra montado no celular', push_conflito: 'Assinatura de notificação recusada (já é de outro aparelho)', push_assinado: 'Notificações ativadas no aparelho', push_teste: 'Teste de notificação', acesso_remoto_ligado: 'Acesso remoto ligado', acesso_remoto_desligado: 'Acesso remoto desligado', pareamento_iniciado: 'Pareamento iniciado', pareamento_pedido: 'Pedido de pareamento', pareamento_aceito: 'Aparelho aceito', pareamento_negado: 'Aparelho recusado', pareamento_cancelado: 'Pedido cancelado', pareamento_abandonado: 'Celular desistiu do pedido', pareamento_contestado: 'Código usado por mais de um aparelho', pareamento_codigo_errado: 'Código errado', aparelho_revogado: 'Aparelho revogado', aparelho_revogado_pin: 'Aparelho revogado (PIN)', expirado: 'Acesso expirado', saiu: 'Aparelho saiu', pin_definido: 'PIN definido', pin_removido: 'PIN removido', pin_bloqueado: 'PIN bloqueado', acoes_desligadas: 'Ações desligadas (erros de PIN)', acoes_religadas: 'Ações religadas', rede_nova: 'Rede nova detectada', rede_perdida: 'Rede indisponível', rede_fixada: 'Rede doméstica fixada', rede_liberada: 'Rede nova liberada', ca_refeita: 'Certificado refeito', pode_agir_ligado: '“Pode agir” permitido', pode_agir_desligado: '“Pode agir” bloqueado', compra_confirmada: 'Compra feita pelo celular', compra_abortada: 'Compra do celular não concluída', compra_preco_mudou: 'Compra abortada: preço mudou', compra_recusada_teto: 'Compra recusada: teto diário', compra_hash_diferente: 'Confirmação com plano diferente (recusada)', acao_recarregar: 'Conta recarregada pelo celular', acao_suspender: 'Conta suspensa pelo celular', acao_retomar: 'Conta retomada pelo celular', acao_falhou: 'Ação do celular falhou', modo_leve: 'Modo leve mudado pelo celular', elevacao_pin: 'PIN lembrado por 10 min', teto_diario: 'Teto diário de compras alterado'};
+const AUDIT_TEXT: Record<string, string> = {loja_leitura: 'Loja lida pelo celular', loja_plano: 'Plano de compra montado no celular', push_conflito: 'Assinatura de notificação recusada (já é de outro aparelho)', push_assinado: 'Notificações ativadas no aparelho', push_teste: 'Teste de notificação', acesso_remoto_ligado: 'Acesso remoto ligado', acesso_remoto_desligado: 'Acesso remoto desligado', pareamento_iniciado: 'Pareamento iniciado', pareamento_pedido: 'Pedido de pareamento', pareamento_aceito: 'Aparelho aceito', pareamento_negado: 'Aparelho recusado', pareamento_cancelado: 'Pedido cancelado', pareamento_abandonado: 'Celular desistiu do pedido', pareamento_contestado: 'Código usado por mais de um aparelho', pareamento_codigo_errado: 'Código errado', aparelho_revogado: 'Aparelho revogado', aparelho_revogado_pin: 'Aparelho revogado (PIN)', expirado: 'Acesso expirado', saiu: 'Aparelho saiu', pin_definido: 'PIN definido', pin_removido: 'PIN removido', pin_bloqueado: 'PIN bloqueado', acoes_desligadas: 'Ações desligadas (erros de PIN)', acoes_religadas: 'Ações religadas', rede_nova: 'Rede nova detectada', rede_perdida: 'Rede indisponível', rede_fixada: 'Rede doméstica fixada', rede_liberada: 'Rede nova liberada', ca_refeita: 'Certificado refeito', pode_agir_ligado: '“Pode agir” permitido', pode_agir_desligado: '“Pode agir” bloqueado', internet_ligada: 'Acesso pela internet ligado', internet_desligada: 'Acesso pela internet desligado', internet_aberta: 'Porta da internet aberta', internet_fechada: 'Porta da internet fechada', internet_config: 'Configuração da internet alterada', internet_link: 'Link de ativação pedido', internet_ativado: 'Aparelho ativado para a internet', internet_entrada: 'Entrada pela internet', internet_saiu: 'Saiu do acesso pela internet', internet_revogada: 'Acesso pela internet retirado', internet_ip_banido: 'IP banido (tentativas sem aparelho)', pin_errado_internet: 'PIN errado na entrada pela internet', pin_errado_link: 'PIN errado ao pedir o link', compra_confirmada: 'Compra feita pelo celular', compra_abortada: 'Compra do celular não concluída', compra_preco_mudou: 'Compra abortada: preço mudou', compra_recusada_teto: 'Compra recusada: teto diário', compra_hash_diferente: 'Confirmação com plano diferente (recusada)', acao_recarregar: 'Conta recarregada pelo celular', acao_suspender: 'Conta suspensa pelo celular', acao_retomar: 'Conta retomada pelo celular', acao_falhou: 'Ação do celular falhou', modo_leve: 'Modo leve mudado pelo celular', elevacao_pin: 'PIN lembrado por 10 min', teto_diario: 'Teto diário de compras alterado'};
 const gold = (n: number) => n.toLocaleString('pt-BR');
 const when = (iso: string | null) => { if (!iso) return '—'; const d = new Date(iso); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}); };
 export const ALLOW_DELAY_MS = 1500;
@@ -41,10 +42,12 @@ export function RemoteSection({onPair}: {onPair: () => void}) {
   const [pin, setPin] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
   const load = async () => {
     try {
       const [s, d, a, al, pu] = await Promise.all([client().status(), client().devices(), client().audit(), client().alerts(), client().purchases()]);
       if (s.ok) setStatus(s.data); else setMessage(s.error);
+      setTick(t => t + 1);
       if (d.ok) setDevices(d.data); if (a.ok) setAudit(a.data); if (al.ok) setAlerts(al.data); if (pu.ok) setShop(pu.data);
     } catch { setMessage('Não foi possível consultar o acesso remoto.'); }
   };
@@ -64,7 +67,7 @@ export function RemoteSection({onPair}: {onPair: () => void}) {
   if (!status) return <p role="status">{message || 'Carregando…'}</p>;
   const url = status.urls[0];
   return <section aria-label="Acesso remoto">
-    <p>Veja suas contas pelo celular, na mesma rede Wi-Fi. Fica <strong>desligado</strong> até você ativar, só escuta na sua rede doméstica (categoria Privada, adaptador físico; nada na internet) e cada aparelho precisa ser aceito aqui no PC, com um número de conferência.</p>
+    <p>Veja suas contas pelo celular, na mesma rede Wi-Fi. Fica <strong>desligado</strong> até você ativar, só escuta na sua rede doméstica (categoria Privada, adaptador físico; a internet é uma opção à parte, mais abaixo) e cada aparelho precisa ser aceito aqui no PC, com um número de conferência.</p>
     <label className="switch"><span>Acesso remoto</span><input type="checkbox" role="switch" checked={status.enabled} disabled={busy} onChange={event => void run(() => client().enable(event.target.checked))}/></label>
     {status.error && <p role="alert">{status.error}</p>}
     {status.enabled && status.network.state === 'rede_nova' && <div className="rm-warn" role="alert"><strong>Rede nova detectada: liberar aqui?</strong>
@@ -86,12 +89,14 @@ export function RemoteSection({onPair}: {onPair: () => void}) {
     <p className="note">O PIN de 6 dígitos libera, no celular, as ações que mudam alguma coisa (compras na Loja, recarregar, suspender, retomar e Modo leve). Depois de digitar, o celular pode “lembrar” o PIN por 10 min (a memória fica aqui, no PC). {status.pinSet ? 'PIN definido. 5 erros bloqueiam o aparelho (15 min, depois 1 h, depois 24 h; o ciclo seguinte revoga o aparelho) e 10 erros no dia desligam as ações até você religar aqui.' : 'Nenhum PIN definido ainda.'}</p>
     <form className="rm-pin" onSubmit={submitPin}><label>{status.pinSet ? 'Novo PIN' : 'PIN'} <input type="password" inputMode="numeric" autoComplete="off" maxLength={6} pattern="\d{6}" value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))}/></label>
       <button disabled={busy || pin.length !== 6}>{status.pinSet ? 'Trocar PIN' : 'Definir PIN'}</button>{status.pinSet && <button type="button" disabled={busy} onClick={() => { if (window.confirm('Remover o PIN? As ações pelo celular ficam bloqueadas até definir outro.')) void run(() => client().clearPin()); }}>Remover</button>}</form>
+    <RemoteInternet busy={busy} run={run} tick={tick}/>
     <h2>Aparelhos pareados</h2>
     {devices.length === 0 ? <p className="ext-state" data-on="false">Nenhum aparelho pareado.</p> : <ul className="acc-list">{devices.map(device => <li key={device.id} className="acc"><div className="acc-main"><strong>{device.name}</strong></div><small>Pareado em {when(device.createdAt)} · último acesso {when(device.lastSeen)}</small>
       <small>Notificações: {(device.push ?? 0) > 0 ? `ativas (${device.push})` : 'desativadas'}</small>
       {(device.push ?? 0) > 0 && <div className="actions"><button disabled={busy} onClick={() => void run(async () => { const r = await client().pushTest(device.id); if (r.ok) setMessage(r.data.sent > 0 ? 'Teste enviado. Veja se chegou no celular.' : 'O serviço de notificações não aceitou o teste agora.'); return r; })}>Enviar teste</button></div>}
       <label className="switch"><span>Pode agir: {device.canAct ? 'sim' : 'não'} (compras, recarregar, suspender e Modo leve, sempre com PIN)</span><input type="checkbox" role="switch" checked={device.canAct} disabled={busy} onChange={event => void run(() => client().setCanAct(device.id, event.target.checked))}/></label>
       <RemoteControlPerm device={device} busy={busy} run={run}/>
+      {device.inet && <div className="actions"><small>Ativado para entrar pela internet.</small><button disabled={busy} onClick={() => { if (window.confirm(`Tirar o acesso pela internet de “${device.name}”? Em casa ele continua funcionando.`)) void run(() => client().internetRevoke(device.id)); }}>Tirar acesso pela internet</button></div>}
       <div className="actions"><button className="danger" disabled={busy} onClick={() => { if (window.confirm(`Revogar “${device.name}”? Ele perde o acesso na hora.`)) void run(() => client().revoke(device.id)); }}>Revogar</button></div></li>)}</ul>}
     <h2>Compras pelo celular</h2>
     <p className="note">Só no Market (ouro, itens do catálogo da Loja). Nunca no Mercado da Comunidade. Cada compra pede a confirmação do servidor, relê o preço no jogo e aparece aqui, no registro e numa notificação. O teto abaixo só pode ser mudado neste PC.</p>

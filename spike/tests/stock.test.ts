@@ -61,7 +61,7 @@ describe('migração 1.1.1 → 1.1.2', () => {
       expect(prefs.getStockRules().min.Pokebolas).toBe(500);
       prefs.close();
       const check = new DatabaseSync(path);
-      expect(check.prepare('PRAGMA user_version').get()).toMatchObject({user_version:18});
+      expect(check.prepare('PRAGMA user_version').get()).toMatchObject({user_version:19});
       check.close();
     } finally { rmSync(dir, {recursive:true, force:true}); }
   });

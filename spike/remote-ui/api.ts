@@ -1,11 +1,14 @@
 // Cliente da API do PokéHub no celular. Cookie HttpOnly vai sozinho (same-origin); 401 = não pareado.
 export class Unauthorized extends Error {}
+/** Entrada pela internet sem a sessão de PIN (423 `pin_entrada`): o app mostra a tela do PIN. */
+export class Locked extends Error {}
 export interface Account { id: string; label: string; color: string; state: string; suspended: boolean }
-export interface Me { name: string; canAct: boolean; pinSet: boolean; actions?: import('../contracts/remote').ActionsState }
+export interface Me { name: string; canAct: boolean; pinSet: boolean; actions?: import('../contracts/remote').ActionsState; inet?: {via: boolean; available?: boolean; active?: boolean} }
 async function parse(res: Response): Promise<unknown> { try { return await res.json(); } catch { return null; } }
 export async function get<T>(path: string): Promise<T> {
   const res = await fetch(path, {credentials: 'same-origin', cache: 'no-store', headers: {'X-PH': '1'}}); // X-PH: as consultas caras exigem o cabeçalho (um <img> de outro site não manda)
   if (res.status === 401) throw new Unauthorized();
+  if (res.status === 423) { const d = await parse(res) as {code?: string} | null; if (d?.code === 'pin_entrada') throw new Locked(); throw new Error('Bloqueado no PC.'); }
   if (!res.ok) throw new Error(String((await parse(res) as {error?: string} | null)?.error ?? 'Falha ao consultar o PC.'));
   return await res.json() as T;
 }

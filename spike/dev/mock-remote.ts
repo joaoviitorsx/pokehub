@@ -1,5 +1,6 @@
 // Acesso remoto FALSO para a prévia (Gerenciar → Acesso remoto e o modal de pareamento). Só desenvolvimento.
 // `?remote=pair` já abre o pareamento com código; `?remote=request` mostra o pedido do celular; `?remote=ca` o 1º pareamento (certificado).
+import type { RemoteInternetView } from '../contracts/remote';
 import type { RemoteAlert, RemoteAuditEntry, RemoteDevice, RemoteStatus } from '../contracts/remote';
 
 type Result<T> = {ok: true; data: T} | {ok: false; error: string};
@@ -16,15 +17,18 @@ export function createMockRemote(mode: string | null) {
   if (mode === 'pair' || mode === 'ca') status = {...status, pairing: pairing()};
   if (mode === 'request') status = {...status, pairing: pairing(), request: request()};
   const iso = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
-  const devices: RemoteDevice[] = [{id: 'd1', name: 'Celular de teste', createdAt: iso(5000), lastSeen: iso(3), canAct: true, canControl: false, push: 1}, {id: 'd2', name: 'Tablet', createdAt: iso(9000), lastSeen: null, canAct: false, push: 0}];
+  const devices: RemoteDevice[] = [{id: 'd1', name: 'Celular de teste', createdAt: iso(5000), lastSeen: iso(3), canAct: true, canControl: false, push: 1, inet: true}, {id: 'd2', name: 'Tablet', createdAt: iso(9000), lastSeen: null, canAct: false, push: 0}];
   const audit: RemoteAuditEntry[] = [{id: 1, at: iso(3), deviceId: 'd1', action: 'push_teste', detail: null}, {id: 2, at: iso(60), deviceId: null, action: 'acesso_remoto_ligado', detail: null}];
   const alerts: RemoteAlert[] = [{id: 'a1', at: iso(4), kind: 'shiny', profileId: 'p1', label: 'Principal', text: 'Gastly Nv 31 · P5'}];
   const set = (patch: Partial<RemoteStatus>) => { status = {...status, ...patch}; return ok(status); };
+  let inet: RemoteInternetView = {enabled: true, name: 'meupokehub', host: 'meupokehub.duckdns.org', port: 47443, tokenSet: true, ip: '203.0.113.9', ipAt: Date.now() - 120_000, certUntil: Date.now() + 80 * 86_400_000, phase: 'pronto', error: null, nextRetryAt: null, listening: true, listenError: null, pinSet: true, lanRunning: true};
+  const setInet = (patch: Partial<RemoteInternetView>) => { inet = {...inet, ...patch}; return ok(inet); };
   return {
     status: () => ok(status), enable: (value: boolean) => set({enabled: value, running: value}), pairStart: () => set({pairing: pairing()}), pairCancel: () => set({pairing: null, request: null}),
     decide: (allow: boolean) => set({request: null, paired: allow ? 'Celular de teste' : null}), setPin: () => set({pinSet: true}), clearPin: () => set({pinSet: false}),
     devices: () => ok(devices), revoke: () => ok(devices), audit: () => ok(audit), onChanged: () => () => undefined,
     allowNetwork: () => set({}), revealCode: () => set({}), setCanAct: () => ok(devices), reenableActions: () => set({actionsDisabled: false}), dismissNotice: () => set({notice: null}),
     pushTest: () => ok({sent: 1}), alerts: () => ok(alerts), purchases: () => ok({purchases: [], spend: [{profileId: 'p1', label: 'Principal', gold: 62_000, capGold: 200_000}], capGold: 200_000}), setCap: () => ok({purchases: [], spend: [], capGold: 200_000}),
+    internet: () => ok(inet), internetConfig: () => ok(inet), internetEnable: (value: boolean) => setInet({enabled: value, listening: value, phase: value ? 'pronto' : 'desligado'}), internetRetry: () => ok(inet), internetRevoke: () => ok(devices),
   } satisfies Record<string, unknown> & {status: () => Promise<Result<RemoteStatus>>};
 }

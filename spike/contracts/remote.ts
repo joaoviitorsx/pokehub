@@ -18,7 +18,13 @@ export interface RemoteStatus {
   /** R5: quem está vendo/controlando uma conta agora (banner do PC). */
   screen?: RemoteScreenSession[]; /** R5: o atalho global Ctrl+Shift+F12 não pôde ser registrado (outro app o usa): use o botão Encerrar controle. */ shortcutDown?: boolean;
 }
-export interface RemoteDevice { id: string; name: string; createdAt: string; lastSeen: string | null; canAct: boolean; /** R5: pode CONTROLAR a tela (controle total da conta; liberado só no PC) */ canControl?: boolean; /** Assinaturas de push ativas deste aparelho (0–2) */ push?: number }
+export interface RemoteDevice { id: string; name: string; createdAt: string; lastSeen: string | null; canAct: boolean; /** R5: pode CONTROLAR a tela (controle total da conta; liberado só no PC) */ canControl?: boolean; /** Assinaturas de push ativas deste aparelho (0–2) */ push?: number; /** Ativado para entrar pela internet */ inet?: boolean }
+/** Painel "Pela internet" (DuckDNS + Let's Encrypt). `phase`: desligado | falta-config | emitindo | pronto | erro. */
+export interface RemoteInternetView {
+  enabled: boolean; name: string | null; host: string | null; port: number; tokenSet: boolean; ip: string | null; ipAt: number | null; certUntil: number | null;
+  phase: 'desligado' | 'falta-config' | 'emitindo' | 'pronto' | 'erro'; error: string | null; nextRetryAt: number | null;
+  listening: boolean; listenError: string | null; pinSet: boolean; lanRunning: boolean;
+}
 export interface RemoteAuditEntry { id: number; at: string; deviceId: string | null; action: string; detail: string | null }
 
 // --- R3: capturas, alertas e Web Push (contrato com o app do celular) ---

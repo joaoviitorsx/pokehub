@@ -104,13 +104,18 @@ export class PinGuard {
 // --- Limite por chave (janela deslizante) ---
 export class RateLimiter {
   private hits = new Map<string, number[]>();
+  private pruned = 0;
   constructor(private limit: number, private windowMs: number, private now: () => number = Date.now) {}
   /** Registra um uso; false = acima do limite (o chamador responde 429). */
   hit(key: string): boolean {
     const t = this.now(), list = (this.hits.get(key) ?? []).filter(at => t - at < this.windowMs);
     if (list.length >= this.limit) { this.hits.set(key, list); return false; }
     list.push(t); this.hits.set(key, list);
-    if (this.hits.size > 2000) for (const [k, v] of this.hits) if (v.every(at => t - at >= this.windowMs)) this.hits.delete(k);
+    if (this.hits.size > 2000 && t - this.pruned > 1000) { // poda no máximo 1×/s; acima de 10 mil chaves sai a mais antiga (memória limitada sob muitos IPs)
+      this.pruned = t;
+      for (const [k, v] of this.hits) if (v.every(at => t - at >= this.windowMs)) this.hits.delete(k);
+      for (const k of this.hits.keys()) { if (this.hits.size <= 10_000) break; this.hits.delete(k); }
+    }
     return true;
   }
 }

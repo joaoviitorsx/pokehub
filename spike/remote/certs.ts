@@ -62,6 +62,14 @@ function certificate(i: Issue): Buffer {
   const signature = sign('sha256', tbs, {key: i.issuerKey, dsaEncoding: 'der'});
   return seq(tbs, alg, bits(signature));
 }
+/** Pedido de certificado (PKCS#10) para um nome DNS, assinado pela chave do servidor: é o que a Let's Encrypt recebe no `finalize`. */
+export function buildCsr(key: KeyObject, dnsName: string): Buffer {
+  const san = ext(OID.san, false, seq(tlv(0x82, Buffer.from(dnsName))));
+  const attrs = tlv(0xa0, seq(oid('1.2.840.113549.1.9.14'), set(seq(san)))); // extensionRequest
+  const info = seq(small(0), seq(set(seq(oid(OID.cn), utf8(dnsName)))), spkiOf(key), attrs);
+  return seq(info, seq(oid(OID.ecdsaSha256)), bits(sign('sha256', info, {key, dsaEncoding: 'der'})));
+}
+export const newEcKey = () => generateKeyPairSync('ec', {namedCurve: 'prime256v1'}).privateKey;
 const pem = (der: Buffer, label = 'CERTIFICATE') => `-----BEGIN ${label}-----\n${der.toString('base64').replace(/(.{64})/g, '$1\n').trimEnd()}\n-----END ${label}-----\n`;
 const ec = () => generateKeyPairSync('ec', {namedCurve: 'prime256v1'});
 
@@ -71,9 +79,9 @@ export const formatFingerprint = (hex: string): string => (hex.toUpperCase().mat
 /** Cifra de chaves em repouso (Electron `safeStorage` no app; nos testes, uma cifra falsa). Sem ela as chaves ficam só protegidas pela permissão do arquivo. */
 export interface SecretBox { encrypt(plain: string): Buffer; decrypt(data: Buffer): string }
 const MAGIC = Buffer.from('PHENC1\n');
-function sealKey(plain: string, box?: SecretBox): Buffer { return box ? Buffer.concat([MAGIC, box.encrypt(plain)]) : Buffer.from(plain, 'utf8'); }
+export function sealKey(plain: string, box?: SecretBox): Buffer { return box ? Buffer.concat([MAGIC, box.encrypt(plain)]) : Buffer.from(plain, 'utf8'); }
 /** Lê uma chave gravada; `null` se está cifrada e não dá para abrir (outro usuário/máquina) ou ilegível. `upgrade` = estava em texto e há cifra disponível. */
-function openKey(file: string, box?: SecretBox): {pem: string; upgrade: boolean} | null {
+export function openKey(file: string, box?: SecretBox): {pem: string; upgrade: boolean} | null {
   if (!existsSync(file)) return null;
   try {
     const raw = readFileSync(file);
@@ -91,10 +99,10 @@ export function createCa(now = Date.now(), subnets: readonly string[] = []): {ce
   const der = certificate({subjectCn: cn, subjectKey: publicKey, issuerCn: cn, issuerKey: privateKey, ca: true, from: new Date(now - DAY), to: new Date(now + CA_DAYS * DAY), subnets});
   return {cert: pem(der), key: privateKey.export({type: 'pkcs8', format: 'pem'}) as string, der};
 }
-export function createLeaf(caCert: string, caKey: string, ips: readonly string[], now = Date.now()): {cert: string; key: string} {
+export function createLeaf(caCert: string, caKey: string, ips: readonly string[], now = Date.now(), dns: readonly string[] = ['localhost']): {cert: string; key: string} {
   const {privateKey, publicKey} = ec();
   const issuerCn = /CN=(.+)$/m.exec(new X509Certificate(caCert).subject)?.[1] ?? 'PokeHub Local CA';
-  const der = certificate({subjectCn: 'PokeHub Remoto', subjectKey: publicKey, issuerCn, issuerKey: createPrivateKey(caKey), ca: false, from: new Date(now - DAY), to: new Date(now + LEAF_DAYS * DAY), ips: [...new Set([...ips, '127.0.0.1'])], dns: ['localhost']});
+  const der = certificate({subjectCn: 'PokeHub Remoto', subjectKey: publicKey, issuerCn, issuerKey: createPrivateKey(caKey), ca: false, from: new Date(now - DAY), to: new Date(now + LEAF_DAYS * DAY), ips: [...new Set([...ips, '127.0.0.1'])], dns});
   return {cert: pem(der), key: privateKey.export({type: 'pkcs8', format: 'pem'}) as string};
 }
 /** A folha atual serve? Emitida pela CA, com todos os IPs no SAN e mais de 30 dias de validade. */

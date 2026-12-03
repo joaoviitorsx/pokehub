@@ -45,6 +45,11 @@ contextBridge.exposeInMainWorld('pokehub', {
     reenableActions: () => ipcRenderer.invoke('remote:reenable-actions'),
     dismissNotice: () => ipcRenderer.invoke('remote:dismiss-notice'),
     screenEnd: (mode: 'control' | 'all') => ipcRenderer.invoke('remote:screen-end',mode),
+    internet: () => ipcRenderer.invoke('remote:internet'),
+    internetConfig: (value: {name?: string; port?: number; token?: string | null}) => ipcRenderer.invoke('remote:internet-config',value),
+    internetEnable: (value: boolean) => ipcRenderer.invoke('remote:internet-enable',value),
+    internetRetry: () => ipcRenderer.invoke('remote:internet-retry'),
+    internetRevoke: (id: string) => ipcRenderer.invoke('remote:internet-revoke',id),
     onChanged: (callback: () => void) => {
       const listener = () => callback();
       ipcRenderer.on('remote:changed',listener);

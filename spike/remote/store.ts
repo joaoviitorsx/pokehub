@@ -12,8 +12,8 @@ export interface ConfirmRow { id: string; deviceId: string; planHash: string; pl
 export interface PurchaseRow { id: number; at: string; deviceId: string | null; deviceName: string | null; profileId: string; confirmId: string | null; planHash: string | null; item: string; qty: number; unitPrice: number; total: number; result: string }
 export const MAX_CAP_GOLD = 1_000_000_000;
 /** Categorias de auditoria que a poda por contagem nunca apaga (GLOB: `_` e `*` literais/curinga como escritos). */
-export const AUDIT_CRITICAL = ['compra_*', 'controle_*', 'pin_*', 'pode_agir*', 'pode_controlar*', 'aparelho_revogado*', 'teto_diario*', 'pareado*', 'pareamento_*', 'acoes_*', 'rede_*'] as const;
-export const DEFAULT_PORT = 47321, MAX_DEVICES = 8, AUDIT_KEEP = 2000, AUDIT_PRUNE_EVERY = 25, AUDIT_DAYS = 30, AUDIT_CRIT_DAYS = 365, PUSH_PER_DEVICE = 2, ALERTS_KEEP = 1000, ALERTS_MAX_AGE_MS = 7 * 86_400_000;
+export const AUDIT_CRITICAL = ['compra_*', 'controle_*', 'pin_*', 'pode_agir*', 'pode_controlar*', 'aparelho_revogado*', 'teto_diario*', 'pareado*', 'pareamento_*', 'acoes_*', 'rede_*', 'internet_*'] as const;
+export const DEFAULT_INET_PORT = 47443, DEFAULT_PORT = 47321, MAX_DEVICES = 8, AUDIT_KEEP = 2000, AUDIT_PRUNE_EVERY = 25, AUDIT_DAYS = 30, AUDIT_CRIT_DAYS = 365, PUSH_PER_DEVICE = 2, ALERTS_KEEP = 1000, ALERTS_MAX_AGE_MS = 7 * 86_400_000;
 export const validPort = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1024 && value <= 65535;
 const clip = (value: string | null | undefined, max: number) => value == null ? null : value.slice(0, max);
 
@@ -33,6 +33,29 @@ export class RemoteStore {
   /** Ações pelo celular desligadas (10 erros de PIN no dia) até o usuário religar no PC. */
   getActionsDisabled(): boolean { return Number(this.db.prepare('SELECT remote_actions_disabled FROM workspace_settings WHERE id=1').get()?.remote_actions_disabled ?? 0) !== 0; }
   setActionsDisabled(value: boolean): void { this.db.prepare('UPDATE workspace_settings SET remote_actions_disabled=? WHERE id=1').run(value ? 1 : 0); }
+  // --- Acesso pela internet (v19) ---
+  getInet(): {enabled: boolean; name: string | null; port: number} {
+    const r = this.db.prepare('SELECT remote_inet_enabled, remote_inet_name, remote_inet_port FROM workspace_settings WHERE id=1').get();
+    const port = Number(r?.remote_inet_port ?? DEFAULT_INET_PORT), name = typeof r?.remote_inet_name === 'string' && /^[a-z0-9-]{1,63}$/.test(r.remote_inet_name) ? r.remote_inet_name : null;
+    return {enabled: Number(r?.remote_inet_enabled ?? 0) !== 0, name, port: validPort(port) ? port : DEFAULT_INET_PORT};
+  }
+  setInet(v: {enabled?: boolean; name?: string | null; port?: number}): void {
+    if (v.port !== undefined && !validPort(v.port)) throw new Error('Porta inválida');
+    if (v.name !== undefined && v.name !== null && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(v.name)) throw new Error('Nome inválido');
+    if (v.enabled !== undefined) this.db.prepare('UPDATE workspace_settings SET remote_inet_enabled=? WHERE id=1').run(v.enabled ? 1 : 0);
+    if (v.name !== undefined) this.db.prepare('UPDATE workspace_settings SET remote_inet_name=? WHERE id=1').run(v.name);
+    if (v.port !== undefined) this.db.prepare('UPDATE workspace_settings SET remote_inet_port=? WHERE id=1').run(v.port);
+  }
+  inetRow(id: string): {hash: string | null; linkHash: string | null; linkUntil: number} | null {
+    const r = this.db.prepare('SELECT inet_hash, inet_link_hash, inet_link_until FROM remote_devices WHERE id=?').get(id);
+    return r ? {hash: typeof r.inet_hash === 'string' ? r.inet_hash : null, linkHash: typeof r.inet_link_hash === 'string' ? r.inet_link_hash : null, linkUntil: Number(r.inet_link_until)} : null;
+  }
+  setInetLink(id: string, hash: string | null, until: number): boolean { return this.db.prepare('UPDATE remote_devices SET inet_link_hash=?, inet_link_until=? WHERE id=?').run(hash, until, id).changes === 1; }
+  /** Troca o link de ativação (uso único) pelo token de internet; `hash` null tira o acesso pela internet do aparelho. */
+  setInetHash(id: string, hash: string | null): boolean { return this.db.prepare('UPDATE remote_devices SET inet_hash=?, inet_link_hash=NULL, inet_link_until=0 WHERE id=?').run(hash, id).changes === 1; }
+  /** Tira o acesso pela internet de todos (desligar a internet no PC). */
+  clearInet(): void { this.db.exec('UPDATE remote_devices SET inet_hash=NULL, inet_link_hash=NULL, inet_link_until=0'); }
+  inetDevices(): string[] { return this.db.prepare('SELECT id FROM remote_devices WHERE inet_hash IS NOT NULL').all().map(r => String(r.id)); }
   addDevice(device: {id: string; name: string; tokenHash: string; now: string; nowMs?: number}): void {
     this.db.prepare('INSERT INTO remote_devices (id, name, token_hash, created_at, last_seen, can_act, rotated_at) VALUES (?, ?, ?, ?, ?, 0, ?)').run(device.id, device.name.slice(0, 60), device.tokenHash, device.now, device.now, device.nowMs ?? (Date.parse(device.now) || 0));
   }

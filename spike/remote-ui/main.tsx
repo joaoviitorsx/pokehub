@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { deviceNameFromUA } from '../remote/device-name';
-import { ago, compact, expectedFingerprint, get, mb, num, startPair, STATE_TEXT, Unauthorized, waitPair, post, type Account, type Me } from './api';
+import { ago, compact, expectedFingerprint, get, Locked, mb, num, startPair, Unauthorized, waitPair, post, type Account, type Me } from './api';
 import { Ball } from '../src/icons';
 import { PixelIcon } from './pixel-icons';
 import { AlertsView } from './alerts-ui';
-import { CapturesView, LastCapture } from './captures-ui';
+import { CapturesView } from './captures-ui';
 import { AccountActions, ActsProvider, LiteToggle, ShopView, useActsState } from './shop-ui';
 import { GameView } from './screen-ui';
+import { Home, type Sub } from './home-ui';
 import { resyncPush } from './push-client';
 import { downAccounts, resolveHash, isRemoteAlert, isRemoteCapture, mergeAlerts, mergeCaptures, PUSH_URL_RE } from './push-helpers';
 import type { RemoteAlert, RemoteCapture } from './r3-types';
@@ -59,7 +60,45 @@ function Pair({onDone}: {onDone: () => void}) {
   </form></div></main>;
 }
 
-const StateTag = ({account}: {account: Account}) => { const state = account.suspended ? 'suspended' : account.state; return <span className="st" data-state={state}><b/><small>{STATE_TEXT[state] ?? 'Iniciando'}</small></span>; };
+/** Entrada pela internet: PIN do PC a cada sessão (8 h, ou 30 min parado). O servidor confere e bloqueia como nas ações. */
+function Gate({onDone}: {onDone: () => void}) {
+  const [pin, setPin] = useState(''), [busy, setBusy] = useState(false), [message, setMessage] = useState('');
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); if (busy || pin.length !== 6) return;
+    setBusy(true); setMessage('');
+    try { const r = await post('/api/inet/unlock', {pin}); if (r.ok) onDone(); else { setPin(''); setMessage(r.error ?? 'PIN não aceito.'); } }
+    catch { setMessage('Sem conexão com o PC.'); } finally { setBusy(false); }
+  };
+  return <main className="pair"><div className="wood"><form onSubmit={submit}>
+    <div className="empty-art" aria-hidden="true"><Ball className="wobble"/><i className="stand"/><i className="shadow"/></div>
+    <h1>Poké<em>Hub</em></h1>
+    <p>Fora de casa. Digite o <strong>PIN</strong> do PC para entrar.</p>
+    <div className="well"><label htmlFor="gate-pin">PIN (6 dígitos)</label>
+      <div className="code">{[0, 1, 2, 3, 4, 5].map(i => <span key={i} data-on={i === pin.length ? '' : undefined}>{pin[i] ? '•' : ''}</span>)}
+        <input id="gate-pin" type="password" value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="off" maxLength={6} aria-describedby="gate-msg" autoFocus/></div>
+      <p className="hint">Cada entrada avisa no PC. Erros seguidos bloqueiam este aparelho.</p></div>
+    <button className="primary" disabled={busy || pin.length !== 6}>{busy ? 'Conferindo…' : 'Entrar'}</button>
+    <p id="gate-msg" role={message ? 'alert' : 'status'} className="msg">{message}</p>
+  </form></div></main>;
+}
+/** Em casa: pede ao PC o link de uso único (30 min) que ativa este aparelho no endereço da internet. */
+function InetLink({me}: {me: Me}) {
+  const [pin, setPin] = useState(''), [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [url, setUrl] = useState<string | null>(null);
+  if (!me.inet || me.inet.via || !me.inet.available) return null;
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); if (busy || pin.length !== 6) return;
+    setBusy(true); setMessage('');
+    try { const r = await post('/api/inet/link', {pin}); const d = r.data as {url?: unknown} | undefined; if (r.ok && typeof d?.url === 'string' && /^https:\/\/[a-z0-9-]+\.duckdns\.org(:\d+)?\/ativar\?t=/.test(d.url)) setUrl(d.url); else setMessage(r.error ?? 'Não foi possível gerar o link.'); }
+    catch { setMessage('Sem conexão com o PC.'); } finally { setBusy(false); setPin(''); }
+  };
+  return <section className="card"><h2>Usar fora de casa</h2>
+    {me.inet.active && !url && <p className="muted">Este aparelho já está ativado. Gere outro link só se trocou de navegador.</p>}
+    {url ? <><p>Link pronto (vale 30 min, uma vez). <strong>Desligue o Wi-Fi</strong> e abra:</p><p><a className="primary" href={url} rel="noreferrer">Abrir o PokéHub pela internet</a></p><p className="hint">Depois, salve esse endereço na tela inicial. Fora de casa ele pede o PIN.</p></>
+      : <form onSubmit={submit}><label htmlFor="link-pin">PIN do PC</label> <input id="link-pin" type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))}/> <button disabled={busy || pin.length !== 6}>{busy ? '…' : 'Ativar fora de casa'}</button></form>}
+    {message && <p className="msg" role="alert">{message}</p>}
+  </section>;
+}
+
 function Pick({accounts, value, onChange}: {accounts: Account[]; value: string | null; onChange: (id: string) => void}) {
   return <div className="chips" role="group" aria-label="Conta">{accounts.map(a => <button key={a.id} className="chip" aria-pressed={a.id === value} onClick={() => onChange(a.id)}><i className="gem" style={{background: a.color}}/>{a.label}</button>)}</div>;
 }
@@ -120,9 +159,9 @@ function MarketView({accounts, id, onPick}: {accounts: Account[]; id: string | n
 }
 
 /** Link direto (#conta, #mercado, #saude…): abre a aba certa; as notificações das próximas fases vão usar isto. */
-function Shell({me, onLogout}: {me: Me; onLogout: () => void}) {
+function Shell({me, onLogout, onLocked}: {me: Me; onLogout: () => void; onLocked: () => void}) {
   const [tab, setTab] = useState<Tab>(() => resolveHash(location.hash).tab), [accounts, setAccounts] = useState<Account[]>([]), [selected, setSelected] = useState<string | null>(() => resolveHash(location.hash).account ?? null);
-  const [sub, setSub] = useState<'hunt' | 'jogo' | 'capturas'>('hunt'), [alerts, setAlerts] = useState<RemoteAlert[]>([]), [captures, setCaptures] = useState<RemoteCapture[]>([]);
+  const [sub, setSub] = useState<Sub>('hunt'), [alerts, setAlerts] = useState<RemoteAlert[]>([]), [captures, setCaptures] = useState<RemoteCapture[]>([]);
   const [updated, setUpdated] = useState<number | null>(null), [online, setOnline] = useState(true), [now, setNow] = useState(() => Date.now());
   const [shopLog, setShopLog] = useState<ShopEvent[]>([]), acts = useActsState(me, now);
   useEffect(() => {
@@ -133,10 +172,10 @@ function Shell({me, onLogout}: {me: Me; onLogout: () => void}) {
     events.addEventListener('alert', ((event: MessageEvent<string>) => { try { const a: unknown = JSON.parse(event.data); if (isRemoteAlert(a)) setAlerts(old => mergeAlerts([a], old)); } catch { /* ignora */ } }) as EventListener);
     events.addEventListener('shop', ((event: MessageEvent<string>) => { try { const d = JSON.parse(event.data) as ShopEvent; if (d && typeof d === 'object' && typeof d.confirmId === 'string') setShopLog(old => [...old.slice(-150), d]); } catch { /* ignora */ } }) as EventListener);
     events.onopen = () => setOnline(true);
-    events.onerror = () => { setOnline(false); void get('/api/me').catch(e => { if (e instanceof Unauthorized) onLogout(); }); };
+    events.onerror = () => { setOnline(false); void get('/api/me').catch(e => { if (e instanceof Unauthorized) onLogout(); else if (e instanceof Locked) onLocked(); }); };
     const clock = window.setInterval(() => setNow(Date.now()), 10_000);
     return () => { events.close(); clearInterval(clock); };
-  }, [onLogout]);
+  }, [onLogout, onLocked]);
   const loadAlerts = useCallback(async () => { try { const r = await get<{alerts: unknown[]}>('/api/alerts?limit=100'); if (Array.isArray(r.alerts)) setAlerts(old => mergeAlerts(r.alerts.filter(isRemoteAlert), old)); } catch { /* o histórico fica como está */ } }, []);
   const loadCaptures = useCallback(async () => { try { const r = await get<{captures: unknown[]}>('/api/captures?limit=200'); if (Array.isArray(r.captures)) setCaptures(old => mergeCaptures(old, r.captures.filter(isRemoteCapture))); } catch { /* idem */ } }, []);
   useEffect(() => {
@@ -153,37 +192,42 @@ function Shell({me, onLogout}: {me: Me; onLogout: () => void}) {
     return () => { window.removeEventListener('hashchange', onHash); navigator.serviceWorker?.removeEventListener('message', onMessage); };
   }, [loadAlerts]);
   const down = useMemo(() => downAccounts(alerts), [alerts]), colors = useMemo(() => new Map(accounts.map(a => [a.id, a.color])), [accounts]);
-  const lastOf = useMemo(() => { const m = new Map<string, RemoteCapture>(); for (const c of captures) if (!m.has(c.profileId)) m.set(c.profileId, c); return m; }, [captures]);
   const current = selected && accounts.some(a => a.id === selected) ? selected : accounts[0]?.id ?? null;
-  const open = (id: string) => { setSelected(id); setSub('hunt'); setTab('conta'); };
+  const open = (id: string, to: Sub = 'hunt') => { setSelected(id); setSub(to); setTab('conta'); window.scrollTo({top: 0}); };
+  const [seenAlerts, setSeenAlerts] = useState(() => Number(localStorage.getItem('ph.alertsSeen') ?? 0) || 0);
+  const unseen = alerts.filter(a => Date.parse(a.at) > seenAlerts).length;
+  const markSeen = () => { const t = alerts.reduce((m, a) => Math.max(m, Date.parse(a.at) || 0), now); localStorage.setItem('ph.alertsSeen', String(t)); setSeenAlerts(t); }; // até o alerta mais novo já recebido
   return <ActsProvider value={acts}>
-    <header className="top"><Ball/><strong>PokéHub</strong><span className={online ? 'stamp' : 'stamp off'} role="status">{online ? `Atualizado ${ago(updated, now)}` : `Sem conexão com o PC · atualizado ${ago(updated, now)}`}</span></header>
+    <header className="top"><Ball/><strong>PokéHub</strong>{me.inet?.via && <span className="via" title="Conectado pela internet">fora de casa</span>}<span className={online ? 'stamp' : 'stamp off'} role="status">{online ? `Atualizado ${ago(updated, now)}` : `Sem conexão com o PC · atualizado ${ago(updated, now)}`}</span></header>
     <main>
-      {tab === 'contas' && <>{accounts.length === 0 ? <section className="card"><p className="muted" role="status">{online ? 'Nenhuma conta ainda.' : 'Aguardando o PC…'}</p></section> : <ul className="accounts">{accounts.map(a => <li key={a.id}><button className="acc" onClick={() => open(a.id)}><i className="gem" style={{background: a.color}}/><span className="acc-body"><strong>{a.label}{down.has(a.id) && <i className="down-dot" role="img" aria-label="Conta caiu" title="Conta caiu"/>}</strong>{lastOf.get(a.id) && <LastCapture c={lastOf.get(a.id)!}/>}</span><StateTag account={a}/></button></li>)}</ul>}
+      {tab === 'contas' && <><Home accounts={accounts} captures={captures} alerts={alerts} down={down} now={now} onOpen={open}/>
         <LiteToggle/>
         <Health accounts={accounts}/>
-        <section className="card"><p className="muted">Pareado como {me.name}.</p><button onClick={() => { if (confirm('Sair deste aparelho? Para voltar, será preciso parear de novo.')) void post('/api/logout', {}).then(onLogout); }}>Sair deste aparelho</button></section></>}
+        <InetLink me={me}/>
+        <section className="card"><p className="muted">{me.inet?.via ? `Fora de casa, como ${me.name}.` : `Pareado como ${me.name}.`}</p>{me.inet?.via ? <button onClick={() => void post('/api/inet/lock', {}).then(onLocked)}>Bloquear (pedir o PIN de novo)</button> : <button onClick={() => { if (confirm('Sair deste aparelho? Para voltar, será preciso parear de novo.')) void post('/api/logout', {}).then(onLogout); }}>Sair deste aparelho</button>}</section></>}
       {tab === 'conta' && (current ? <><Pick accounts={accounts} value={current} onChange={setSelected}/>
-        <div className="seg subtabs" role="group" aria-label="Seções da conta"><button aria-pressed={sub === 'hunt'} onClick={() => setSub('hunt')}>Onde caçar</button><button aria-pressed={sub === 'jogo'} onClick={() => setSub('jogo')}>Jogo</button><button aria-pressed={sub === 'capturas'} onClick={() => setSub('capturas')}>Capturas</button><button disabled>Equipe <small>em breve</small></button></div>
+        <div className="seg subtabs" role="group" aria-label="Seções da conta"><button aria-pressed={sub === 'hunt'} onClick={() => setSub('hunt')}>Onde caçar</button><button aria-pressed={sub === 'jogo'} onClick={() => setSub('jogo')}>Jogo</button><button aria-pressed={sub === 'capturas'} onClick={() => setSub('capturas')}>Capturas</button></div>
         {sub === 'jogo' ? <GameView key={current} id={current} label={accounts.find(a => a.id === current)?.label ?? ''}/> : sub === 'hunt' ? <HuntView id={current}/> : <CapturesView id={current} live={captures}/>}
         <AccountActions account={accounts.find(a => a.id === current)!}/></> : <section className="card"><p className="muted">Nenhuma conta.</p></section>)}
       {tab === 'loja' && <ShopView accounts={accounts} log={shopLog}/>}
       {tab === 'mercado' && <MarketView accounts={accounts} id={current} onPick={setSelected}/>}
       {tab === 'alertas' && <AlertsView alerts={alerts} colors={colors} now={now} onRefresh={loadAlerts}/>}
     </main>
-    <nav className="tabs" aria-label="Seções">{TABS.map(t => <button key={t.id} aria-current={tab === t.id ? 'page' : undefined} disabled={t.soon} onClick={() => { setTab(t.id); if (t.id === 'alertas') void loadAlerts(); if (t.id === 'loja' || t.id === 'contas' || t.id === 'conta') void acts.refresh(); }}><PixelIcon name={t.id}/>{t.label}{t.soon && <small>em breve</small>}</button>)}</nav>
+    <nav className="tabs" aria-label="Seções">{TABS.map(t => <button key={t.id} aria-current={tab === t.id ? 'page' : undefined} disabled={t.soon} onClick={() => { setTab(t.id); window.scrollTo({top: 0}); if (t.id === 'alertas') { void loadAlerts(); markSeen(); } if (t.id === 'loja' || t.id === 'contas' || t.id === 'conta') void acts.refresh(); }}><PixelIcon name={t.id}/>{t.label}{t.id === 'alertas' && unseen > 0 && tab !== 'alertas' && <i className="badge" aria-label={`${unseen} novos`}>{unseen > 99 ? '99+' : unseen}</i>}{t.soon && <small>em breve</small>}</button>)}</nav>
   </ActsProvider>;
 }
 
 function App() {
-  const [phase, setPhase] = useState<'loading' | 'pair' | 'app'>('loading'), [me, setMe] = useState<Me | null>(null);
-  const check = useCallback(async () => { try { setMe(await get<Me>('/api/me')); setPhase('app'); } catch (e) { if (e instanceof Unauthorized) setPhase('pair'); else setPhase('pair'); } }, []);
+  const [phase, setPhase] = useState<'loading' | 'pair' | 'gate' | 'app'>('loading'), [me, setMe] = useState<Me | null>(null);
+  const check = useCallback(async () => { try { setMe(await get<Me>('/api/me')); setPhase('app'); } catch (e) { setPhase(e instanceof Locked ? 'gate' : 'pair'); } }, []);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carga assíncrona via API no mount
     void check();
   }, [check]);
   const logout = useCallback(() => { setMe(null); setPhase('pair'); }, []);
+  const locked = useCallback(() => { setMe(null); setPhase('gate'); }, []);
   if (phase === 'loading') return <main className="loading" role="status"><Ball className="wobble"/><p className="muted">Carregando…</p></main>;
-  return phase === 'app' && me ? <Shell me={me} onLogout={logout}/> : <Pair onDone={() => void check()}/>;
+  if (phase === 'gate') return <Gate onDone={() => void check()}/>;
+  return phase === 'app' && me ? <Shell me={me} onLogout={logout} onLocked={locked}/> : <Pair onDone={() => void check()}/>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
