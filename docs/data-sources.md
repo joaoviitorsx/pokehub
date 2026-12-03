@@ -125,7 +125,26 @@ Leitura **somente do DOM** do painel esquerdo "CAPTURAS" do jogo (lista da sess�
 - **Quando:** só com a aba PvP aberta, e o meta "todas" também para o cartão da ficha (no máximo a cada 15 min, com a análise da ficha ligada e a janela à vista; após erro espera 5 min).
 - **Coleção da conta:** `COLECAO_SCRIPT` lê o último `estado` do barramento da `/hunt` (`pokemons[]`: id, nome, level, tipos, potencia, slot, ivs), sem cálculo e sem escrever nada; só ao abrir "Equipe".
 - **Contas:** "Mais fortes" ordena pelo limite inferior de Wilson (95%) com 1.000+ partidas. Plano de PR: a derrota cobra 70% do que a vitória paga (guia da comunidade), então o ganho por partida é `ganho × (p − 0,7·(1 − p))` e abaixo de ~41,2% o PR cai. Equipe: força da espécie (45%), IVs para o tabuleiro (30%) e nível efetivo (25%; acima de 150 conta ~37%, 300 → 205), tipos repetidos perdem 15% por tipo em comum.
-- **Limites:** a fórmula de dano do PvP não é pública: as notas são estimativas. O PR atual e o PR por vitória são digitados pelo usuário (o tracker não busca por nick na ladder); o nick só é procurado no mensal fechado. O PokéHub não entra em fila nem joga partidas.
+- **Limites:** a fórmula de dano do PvP não é pública: as notas são estimativas. Desde a v1.3.0 o PR atual vem do tracker pelo nick (`jogador`); sem nick ou sem partidas, é digitado. O PokéHub não entra em fila nem joga partidas.
+
+# Tracker por jogador, ameaças e guild — aba PvP (v1.3.0)
+
+- **Fonte:** o mesmo tracker público, sem login: `.../tracker/api/jogador?nick=<nick do perfil>` (rank atual, partidas recentes com os 5 de cada lado, counters e vítimas da temporada, temporadas anteriores; 404 = nick sem partidas), `.../pokemon?id=N` (counters de uma espécie), `.../golpes?faixa=` (golpes mais usados com tipo; alguns vêm com tipo nulo), `.../guilds` (guerras do mês e ranking de GP) e `.../guerra?dia=AAAA-MM-DD` (guerra do dia: guilds, espécies e golpes). Conferido em 2026-12-03.
+- **Como:** igual ao meta (`spike/electron/pvp.ts`): nick validado (`nickOk`: letras, números, espaço, `_.-`, 2–30) e `encodeURIComponent`; respostas validadas em `spike/domain/pvp-tracker.ts`; jogador 2 min de cache, o resto 15 min. Só com a aba PvP (ou Contas) aberta.
+- **Contas:** queda de tier: Mestre, Grão-Mestre e Challenger caem para Diamante após 24 h sem jogar; prêmio da semana: só para quem jogou nas últimas 24 h antes do reset (sábado 23:59), avisado nas 48 h antes para quem está no top 60. "Responda com": counters da espécie no tracker (20+ partidas, ameaça com winrate < 50%) que estão na sua coleção, depois vantagem de tipo. Cobertura: tabela de tipos padrão (o guia diz que o jogo amplia: ×2,5 e ×0,33); buraco = tipo de golpe do meta que acerta 2+ do time e ninguém resiste.
+- **Limite:** o campo `membros` do ranking de guilds não é contagem de membros (valores na casa dos milhares) e é descartado.
+
+# Agenda do jogo e "Pronto para o boss?" — aba Caçar (v1.3.0)
+
+- **Fonte:** guia da comunidade (pokeidle.blog.br), conferido com a wiki do jogo em 2026-11-30; horário de Brasília (UTC−3, sem horário de verão): Guerra de Guildas todo dia 19:00; troca dos prêmios dos bosses 18:00; Showdown quarta 21:00 (treinador Nv 100); Raid Gigantamax segunda 20:00 (inscrição de terça 12:00 a segunda 16:00, 1 Bronze Boss Token); reset da ladder sábado 23:59; Campeonato Amador dia 15 (Nv 100); Mundial no último dia do mês (Nv 300). Bosses: Kanto 300, Johto 650, Hoenn 3.100, Sinnoh 9.750, Unova 22.700, Kalos 44.050, Alola 75.900, Galar 120.350, Paldea 179.500; penalidade de equipe 5+ no nível ×1, 4 ×3, 3 ×9, 1 ×81, 0 ×243 (2 = ×27 estimado).
+- **Como:** tudo calculado localmente (`spike/domain/agenda.ts`, `spike/domain/boss.ts`), nada é pedido à rede. Avisos (`spike/electron/agenda.ts`): conferência a cada 60 s, notificação do sistema 1 h antes (campeonatos: 10:00 do dia), uma vez por evento, gravado em `agenda.json`. Padrão ligado: Showdown, Raid, inscrição do Raid, reset da ladder e campeonatos. O boss usa a mesma coleção da `/hunt` da aba PvP, só ao abrir o cartão.
+- **Limite:** horários mudam com atualizações do jogo; se o guia mudar, a tabela precisa ser atualizada no código.
+
+# Revenda e mediana de 7 dias — aba Mercado (v1.3.0)
+
+- **Comissão (guia da comunidade):** Pokémon vendido em Gemas paga 13% até 500, 10% de 500 a 5.000 e 7,5% acima (por faixa); em Coins, 15%; vitrine 100.000 Coins/dia; paga o vendedor. US$ pela taxa de saque usada nos prêmios do tracker (0,009 por Gema).
+- **Histórico (`spike/electron/price-history.ts`):** cada anúncio lido (leitura do Mercado e ciclo dos selos) vira uma amostra `{grupo, anúncio, preço, hora}`; grupo = nome normalizado + potência + shiny + moeda. Mesmo anúncio com o mesmo preço conta uma vez. Guarda 7 dias, até 20.000 amostras, em `precos-rmt.json` (gravação atômica a cada 60 s e ao sair). Mediana só com 3+ amostras; entra no desconto quando não há selo da Smart Market e nos alertas "X% abaixo da mediana".
+- **Limite:** só vê o que passou pela sua tela; grupos raros ficam sem mediana.
 
 # "Quem colocar em campo?" e tipagem do dia — aba Caçar
 

@@ -10,6 +10,10 @@ import { CapturesPanel } from './captures-side';
 import { LivesPanel } from './twitch-side';
 import { TeamPickCard } from './team-pick';
 import { DeadlinesStrip } from './deadlines-strip';
+import { AgendaStrip } from './agenda-strip';
+import { BossCard } from './boss-card';
+import { ContasPanel } from './contas-side';
+import { gridTabStyle } from './grid-tabs';
 
 type Mode = 'xp' | 'ouro' | 'shiny';
 type Entry = {data: HuntSnapshot} | {error: string};
@@ -105,6 +109,7 @@ const waiting: Record<string,[string,string]> = {
  error:['Sessão com erro','Reabra a sessão desta conta pela barra superior.'],
  loading:['Sessão carregando','O ranking aparece assim que o jogo terminar de abrir.'],
 };
+const SIDE_TABS = [['cacar','Caçar'],['mercado','Mercado'],['pvp','PvP'],['contas','Contas'],['loja','Loja'],['capturas','Capturas'],['twitch','Lives']] as const;
 const skeleton = (label:string) => <div className="side-skel" role="status"><span className="sr">{label}</span><i data-k="poke"/><i data-k="seg"/><i data-k="card"><Ball className="wobble"/></i><i/><i/><i/><i/></div>;
 
 // focusId: conta em foco/expandida (a lateral a seleciona ao abrir e quando ela muda); onAccount: devolve a conta mostrada (o processo principal a usa no foco automático).
@@ -113,7 +118,7 @@ export function HuntSide({profiles,states,prefs,onPrefs,onClose,onSettings,focus
  const [seenFocus,setSeenFocus] = useState(focusId);
  if (seenFocus !== focusId) { setSeenFocus(focusId); if (focusId) setPick(focusId); }
  const [mode,setMode] = useState<Mode>('xp');
- const [tab,setTab] = useState<'cacar'|'mercado'|'pvp'|'loja'|'capturas'|'twitch'>('cacar');
+ const [tab,setTab] = useState<'cacar'|'mercado'|'pvp'|'loja'|'capturas'|'twitch'|'contas'>('cacar');
  const [seenReq,setSeenReq] = useState(tabRequest?.n ?? 0);
  if (tabRequest && tabRequest.n !== seenReq) { setSeenReq(tabRequest.n); setTab(tabRequest.tab); } // "Ver" no aviso do RMT
  const [entries,setEntries] = useState<Record<string,Entry>>({});
@@ -202,18 +207,19 @@ export function HuntSide({profiles,states,prefs,onPrefs,onClose,onSettings,focus
  };
 
  const sprite = prefs.compact ? 28 : 36;
- return <aside className="side" aria-label="Assistente: caçar, mercado, loja, capturas e lives" data-compact={prefs.compact || undefined} data-drag={drag !== null || undefined} style={{'--side':`${drag ?? prefs.width}px`} as CSSProperties}>
+ return <aside className="side" aria-label="Assistente: caçar, mercado, PvP, contas, loja, capturas e lives" data-compact={prefs.compact || undefined} data-drag={drag !== null || undefined} style={{'--side':`${drag ?? prefs.width}px`} as CSSProperties}>
   {drag !== null && <div className="side-ghost" aria-hidden="true"><span>Ajustando a lateral · {drag} px</span></div>}
   <div className="side-grip" role="separator" aria-orientation="vertical" aria-label="Largura da lateral" aria-valuemin={SIDE_MIN} aria-valuemax={SIDE_MAX} aria-valuenow={drag ?? prefs.width} tabIndex={0} title="Arraste para ajustar a largura. Duplo clique volta ao padrão."
    onPointerDown={event => { if (event.button !== 0) return; event.preventDefault(); /* não inicia seleção de texto */ event.currentTarget.focus(); event.currentTarget.setPointerCapture(event.pointerId); startDrag(); }}
    onLostPointerCapture={endDrag}
    onDoubleClick={() => resize(SIDE_DEFAULT)}
    onKeyDown={event => { const next = {ArrowLeft:prefs.width + 16,ArrowRight:prefs.width - 16,Home:SIDE_MAX,End:SIDE_MIN}[event.key]; if (next !== undefined) { event.preventDefault(); resize(next); } }}/>
-  <header className="side-head"><h2>{tab === 'mercado' ? 'Mercado' : tab === 'loja' ? 'Loja' : tab === 'capturas' ? 'Capturas' : tab === 'twitch' ? 'Lives' : tab === 'pvp' ? 'PvP' : 'Onde caçar?'}</h2><button className="icon" aria-label="Atualizar dados" title="Atualizar dados" disabled={!live || tab !== 'cacar'} onClick={() => setStamp(value => value + 1)}><Icon d={icons.reload}/></button><button className="icon" aria-label="Fechar lateral" title="Fechar (Ctrl+H)" onClick={onClose}><Icon d={icons.close}/></button></header>
+  <header className="side-head"><h2>{tab === 'mercado' ? 'Mercado' : tab === 'loja' ? 'Loja' : tab === 'capturas' ? 'Capturas' : tab === 'twitch' ? 'Lives' : tab === 'pvp' ? 'PvP' : tab === 'contas' ? 'Contas' : 'Onde caçar?'}</h2><button className="icon" aria-label="Atualizar dados" title="Atualizar dados" disabled={!live || tab !== 'cacar'} onClick={() => setStamp(value => value + 1)}><Icon d={icons.reload}/></button><button className="icon" aria-label="Fechar lateral" title="Fechar (Ctrl+H)" onClick={onClose}><Icon d={icons.close}/></button></header>
   <div className="side-accounts" role="group" aria-label="Conta">{profiles.map(profile => {const s=states[profile.id] ?? '';return <button key={profile.id} className="tab" style={{'--c':profile.colorToken} as CSSProperties} aria-pressed={profile.id === id} title={profile.label} onClick={() => setPick(profile.id)}><El color={profile.colorToken}/><span className="name">{profile.label}</span><span className="st" data-state={s}><b/></span></button>;})}</div>
-  <div className="seg side-tabs" role="group" aria-label="Seção" style={(i => ({'--n':6,'--i':i,'--col':i % 3,'--row':Math.floor(i / 3)}))(['cacar','mercado','pvp','loja','capturas','twitch'].indexOf(tab)) as CSSProperties}><button aria-pressed={tab === 'cacar'} onClick={() => setTab('cacar')}>Caçar</button><button aria-pressed={tab === 'mercado'} onClick={() => setTab('mercado')}>Mercado</button><button aria-pressed={tab === 'pvp'} onClick={() => setTab('pvp')}>PvP</button><button aria-pressed={tab === 'loja'} onClick={() => setTab('loja')}>Loja</button><button aria-pressed={tab === 'capturas'} onClick={() => setTab('capturas')}>Capturas</button><button aria-pressed={tab === 'twitch'} onClick={() => setTab('twitch')}>Lives</button></div>
+  <div className="seg side-tabs" role="group" aria-label="Seção" style={gridTabStyle(SIDE_TABS.length,SIDE_TABS.findIndex(([key]) => key === tab),4)}>{SIDE_TABS.map(([key,label]) => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}</div>
   {tab === 'mercado' && <MarketPanel id={id} state={state} profiles={profiles}/>}
-  <PvpPanel id={id} live={live} active={tab === 'pvp'}/>
+  <PvpPanel id={id} live={live} active={tab === 'pvp'} nick={profiles.find(profile => profile.id === id)?.characterName}/>
+  <ContasPanel profiles={profiles} states={states} active={tab === 'contas'} onPick={profileId => { setPick(profileId); setTab('cacar'); }}/>
   <CapturesPanel profiles={profiles} active={tab === 'capturas'}/>
   <ShopPanel profiles={profiles} states={states} id={id} active={tab === 'loja'} restockRequest={tabRequest?.tab === 'loja' && tabRequest.profileId ? {profileId: tabRequest.profileId, n: tabRequest.n} : null}/>
   <LivesPanel profiles={profiles} active={tab === 'twitch'}/>
@@ -221,6 +227,8 @@ export function HuntSide({profiles,states,prefs,onPrefs,onClose,onSettings,focus
   <div className="side-body" hidden={tab !== 'cacar'} aria-busy={state === 'ready' && !entry}>
    <DeadlinesStrip id={id} active={tab === 'cacar'}/>
    <TeamPickCard id={id} live={live} active={tab === 'cacar'}/>
+   <AgendaStrip active={tab === 'cacar'}/>
+   <BossCard id={id} live={live} active={tab === 'cacar'}/>
    {!entry && state !== 'ready' ? message(...(waiting[state] ?? waiting.loading!))
    : !entry ? skeleton('Lendo o jogo…')
    : 'error' in entry ? message('Dados indisponíveis',`${entry.error}. O jogo pode ainda estar conectando.`,retry)

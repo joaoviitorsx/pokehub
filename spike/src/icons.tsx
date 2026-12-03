@@ -30,6 +30,9 @@ export const icons = {
  tv:'M2 4.5h12v8H2zM5.5 1.5 8 4.5l2.5-3M5 14.5h6', // transmissão (aba Twitch)
  tag:'M2.5 2.5h5l6 6-5 5-6-6zM5.3 5.3h.01', // etiqueta de preço (selos do Mercado)
  bell:'M4 11.5V7a4 4 0 0 1 8 0v4.5l1.5 1.5h-11zM6.5 14h3', // alertas do RMT
+ calendar:'M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2.5v3M10.5 2.5v3', // agenda do jogo
+ bellOff:'M4 11.5V7a4 4 0 0 1 6.3-3.3M12 7v4.5l1.5 1.5h-11M6.5 14h3M2 2l12 12',
+ users:'M6 7.5a2.5 2.5 0 1 0 0-5a2.5 2.5 0 1 0 0 5M1.5 14c0-2.5 2-4.5 4.5-4.5s4.5 2 4.5 4.5M11 2.8a2.3 2.3 0 0 1 0 4.4M12.5 9.8c1.2.6 2 1.9 2 3.7',
  swap:'M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13', // trocar o Pokémon em campo
  link:'M6.8 9.2l2.4-2.4M7.5 4.8l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2M8.5 11.2l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2',
  unlink:'M7.5 4.8l1.2-1.2a2.6 2.6 0 0 1 3.7 3.7l-1.2 1.2M8.5 11.2l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7l1.2-1.2M2.5 2.5l11 11',

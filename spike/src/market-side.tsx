@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { rankDeals, type FichaResumo, type MarketCurrency, type MarketFocus, type MarketListing, type MarketScan } from '../domain/market';
+import { comissao, GEMA_USD, rankDeals, VITRINE_COINS_DIA, type FichaResumo, type MarketCurrency, type MarketFocus, type MarketListing, type MarketScan } from '../domain/market';
 import { accumulate, accumulated, listingKey, sessionKey, sessionStats, type MarketAccumulator, type MarketProgress } from '../domain/market-session';
 import { huntFetchable } from './hunt-queue';
 import { Icon, icons } from './icons';
 import { MarketAlerts } from './market-alerts';
+import { histKey, type Mediana } from '../domain/market-history';
 import type { Profile } from '../domain/profiles';
 
 export const MARKET_REFRESH_MS = 5000, MARKET_MAX_PAGES = 30;
@@ -39,6 +40,7 @@ export function MarketPanel({id, state, profiles}: {id: string | undefined; stat
   const [minFicha, setMinFicha] = useState(0);
   const [minIvTotal, setMinIvTotal] = useState(0);
   const fichasSig = useRef('');
+  const [medianas, setMedianas] = useState<Record<string, Mediana>>({});
   const [now, setNow] = useState(0); // relógio do acúmulo: só avança quando chega leitura nova (Date.now() não pode ser chamado no render)
   const [accs, setAccs] = useState<Record<string, MarketAccumulator>>({});
   const [runs, setRuns] = useState<Record<string, MarketProgress | {starting: true}>>({});
@@ -93,7 +95,15 @@ export function MarketPanel({id, state, profiles}: {id: string | undefined; stat
   const entry = id && live ? entries[id] : undefined;
   const data = entry && 'data' in entry ? entry.data : null;
   const acc = id ? accs[id] ?? null : null, run = id ? runs[id] : undefined, progress = run && 'page' in run ? run : null, reading = Boolean(run && (!progress || !progress.done));
-  const {pool, stats} = useMemo(() => ({pool: accumulated(acc, now).map(l => l.id && Object.hasOwn(fichas, l.id) ? {...l, ficha: fichas[l.id]} : l), stats: sessionStats(acc, now, data?.pages ?? null)}), [acc, now, data?.pages, fichas]);
+  const {pool, stats} = useMemo(() => ({pool: accumulated(acc, now).map(l => { const k = histKey(l); const m = Object.hasOwn(medianas, k) ? medianas[k] : null; const f = l.id && Object.hasOwn(fichas, l.id) ? fichas[l.id] : null; return f || m ? {...l, ...(f ? {ficha: f} : {}), ...(m ? {hist: m} : {})} : l; }), stats: sessionStats(acc, now, data?.pages ?? null)}), [acc, now, data?.pages, fichas, medianas]);
+  // mediana de 7 dias (histórico local do processo principal) dos grupos que estão na vitrine
+  const histKeys = useMemo(() => [...new Set(accumulated(acc, now).map(histKey))].sort().slice(0, 400).join('\n'), [acc, now]);
+  useEffect(() => {
+    if (!histKeys) return;
+    let alive = true;
+    const t = setTimeout(() => void window.pokehub.market.medianas(histKeys.split('\n')).then(r => { if (alive && r.ok) setMedianas(r.data); }).catch(() => undefined), 300);
+    return () => { alive = false; clearTimeout(t); };
+  }, [histKeys]);
   const lidas = pool.filter(l => l.ficha).length;
   const deals = useMemo(() => data ? rankDeals(pool, {focus, currency: currency === 'todas' ? null : currency, minNota, minPotencia, shinyOnly, alvo, minFicha, minIvTotal}) : [], [data, pool, focus, currency, minNota, minPotencia, shinyOnly, alvo, minFicha, minIvTotal]);
   const readAll = async () => {
@@ -157,6 +167,12 @@ export function MarketPanel({id, state, profiles}: {id: string | undefined; stat
             <div className="mkt-top"><span className="pos">{index + 1}</span><strong title={l.name}>{l.shiny && <span className="mkt-shiny"><Icon d={icons.spark}/>Shiny</span>}{l.name}</strong><b className="mkt-price">{price(l.price)}{coin(l.currency) && <small> {coin(l.currency)}</small>}</b></div>
             <p className="mkt-meta">{[l.level !== null && `Nv ${full.format(l.level)}`, l.nota !== null && `Nota ${dec(l.nota)}`].filter(Boolean).join(' · ') || (l.potencia === null ? 'Sem detalhes na tela' : '')}{l.potencia !== null && <span className="mkt-pot" data-p={Math.min(5, Math.max(1, Math.round(l.potencia)))} title={`Potência ${l.potencia}`}>P{l.potencia}</span>}{l.smart && <span className="mkt-smart" data-label={l.smart.label} title={l.smart.market !== null ? `Mercado: ${price(l.smart.market)}` : 'Selo da Smart Market'}>{smartText(l.smart)}</span>}</p>
             {l.ficha && <p className="mkt-meta mkt-ivs" title="Lido da ficha que você abriu no RMT"><b data-tier={tier(l.ficha.caca)}>Caçar {l.ficha.caca}</b><b data-tier={tier(l.ficha.pvp)}>PvP {l.ficha.pvp}</b>{l.ficha.ivTotal !== null && <b>IV {l.ficha.ivTotal}/192</b>}<small>{IV_ROT.map(([k, r]) => `${r} ${l.ficha!.ivs[k] ?? '—'}`).join(' · ')}</small></p>}
+            {(() => { const c = comissao(l.price, l.currency); if (c === null) return null; const liq = l.price - c, usd = l.currency === 'orb' ? liq * GEMA_USD : null;
+              const lucro = l.hist ? l.hist.mediana - comissao(l.hist.mediana, l.currency)! - l.price : null;
+              return <p className="mkt-meta mkt-venda" title={l.currency === 'orb' ? 'Comissão de venda de Pokémon em Gemas: 13% até 500, 10% até 5.000 e 7,5% acima (por faixa). Vitrine: 100 mil Coins por dia.' : 'Comissão de venda em Coins: 15%. Vitrine: 100 mil Coins por dia.'}>
+                {l.hist && <b data-k="hist">Mediana 7d {price(l.hist.mediana)} <small>({l.hist.n})</small></b>}
+                <span>Revenda: recebe {price(liq)}{usd !== null ? ` (~US$ ${usd.toLocaleString('pt-BR', {maximumFractionDigits: usd < 10 ? 2 : 0})})` : ''} · taxa {Math.round(c / l.price * 1000) / 10}%{lucro !== null && Math.abs(lucro) >= l.price * 0.02 ? <> · <b data-k={lucro > 0 ? 'lucro' : 'prejuizo'}>pela mediana {lucro > 0 ? '+' : '−'}{price(Math.abs(lucro))}</b></> : null}</span>
+              </p>; })()}
             <div className="mkt-bar" data-tier={tier(score)} role="img" aria-label={`Pontuação ${Math.round(score)} de 100`}><i/><span>{Math.round(score)}</span></div>
             <ul className="mkt-why">{reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
             {(() => { const key = listingKey(l), mine = going?.key === key, busy = Boolean(going && !going.done && !going.error);
@@ -167,6 +183,7 @@ export function MarketPanel({id, state, profiles}: {id: string | undefined; stat
               </div>; })()}
           </li>)}</ol>}
         {!data!.smart && pool.length > 0 && <p className="side-foot">Instale/ative a Smart Market em Gerenciar → Extensões para comparar com o preço de mercado.</p>}
+        <p className="side-foot">Revenda: comissão do Mercado pelo guia (pago pelo vendedor) e US$ pelo câmbio de saque do tracker ({GEMA_USD.toLocaleString('pt-BR')} por Gema); anunciar custa {full.format(VITRINE_COINS_DIA)} Coins por dia de vitrine. Mediana 7d: anúncios iguais que o PokéHub já viu nesta máquina.</p>
         <p className="side-foot">A pontuação é uma estimativa a partir do que está na tela, não uma garantia. Atualiza a cada 5 s. Somente leitura: o PokéHub não compra nem clica por você.</p>
       </>}
   </div>;

@@ -6,7 +6,7 @@ import { loadSoundPrefs, playAlertSound, saveSoundPrefs, TONES, type Tone } from
 
 type Info = {alerts: MarketAlert[]; hits: MarketAlertHit[]};
 const full = new Intl.NumberFormat('pt-BR', {maximumFractionDigits: 0});
-const blank = {nome: '', moeda: '' as '' | 'orb' | 'gold', precoMax: '', notaMin: '', potenciaMin: '', soShiny: false};
+const blank = {nome: '', moeda: '' as '' | 'orb' | 'gold', precoMax: '', notaMin: '', potenciaMin: '', soShiny: false, abaixoMediana: ''};
 const ago = (iso: string) => { const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000)); return min < 1 ? 'agora' : min < 60 ? `há ${min} min` : `há ${Math.floor(min / 60)} h`; };
 const coin = (currency: string | null) => currency === 'orb' ? 'Gemas' : currency === 'gold' ? 'Coins' : '';
 
@@ -35,7 +35,7 @@ export function MarketAlerts({profiles}: {profiles: Profile[]}) {
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (!form) return;
-    const input: MarketAlertInput = {nome: form.nome, moeda: form.moeda || null, precoMax: form.precoMax ? Number(form.precoMax.replace(/\./g, '').replace(',', '.')) : null, notaMin: form.notaMin ? Number(form.notaMin) : null, potenciaMin: form.potenciaMin ? Number(form.potenciaMin) : null, soShiny: form.soShiny};
+    const input: MarketAlertInput = {nome: form.nome, moeda: form.moeda || null, precoMax: form.precoMax ? Number(form.precoMax.replace(/\./g, '').replace(',', '.')) : null, notaMin: form.notaMin ? Number(form.notaMin) : null, potenciaMin: form.potenciaMin ? Number(form.potenciaMin) : null, soShiny: form.soShiny, abaixoMediana: form.abaixoMediana ? Number(form.abaixoMediana) : null};
     if (await act(() => window.pokehub.market.saveAlert(null, input))) setForm(null);
   };
   const toggle = (alert: MarketAlert) => void act(() => window.pokehub.market.saveAlert(alert.id, {...alert, ativo: !alert.ativo}));
@@ -65,6 +65,7 @@ export function MarketAlerts({profiles}: {profiles: Profile[]}) {
             {alert.soShiny && <i className="ma-chip" data-k="shiny">✨ Shiny</i>}
             {alert.potenciaMin !== null && <i className="ma-chip" data-k="pot" data-p={alert.potenciaMin}>P{alert.potenciaMin}+</i>}
             {alert.notaMin !== null && <i className="ma-chip" data-k="nota">Nota ≥ {alert.notaMin.toLocaleString('pt-BR')}</i>}
+            {alert.abaixoMediana ? <i className="ma-chip" data-k="preco">−{alert.abaixoMediana}% da mediana</i> : null}
             {alert.precoMax !== null ? <i className="ma-chip" data-k="preco" data-m={alert.moeda ?? undefined}>até {full.format(alert.precoMax)} {coin(alert.moeda)}</i> : alert.moeda && <i className="ma-chip" data-k="preco" data-m={alert.moeda}>em {coin(alert.moeda)}</i>}
           </span>
         </div>
@@ -78,6 +79,7 @@ export function MarketAlerts({profiles}: {profiles: Profile[]}) {
         <label>Preço máx. <input inputMode="numeric" value={form.precoMax} disabled={!form.moeda} placeholder={form.moeda ? 'ex.: 15000' : 'escolha a moeda'} onChange={event => setForm({...form, precoMax: event.target.value.replace(/[^\d.,]/g, '')})}/></label>
         <label>Nota mín. <select value={form.notaMin} onChange={event => setForm({...form, notaMin: event.target.value})}><option value="">Qualquer</option>{[5, 6, 7, 8, 9].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
         <label>Potência mín. <select value={form.potenciaMin} onChange={event => setForm({...form, potenciaMin: event.target.value})}><option value="">Qualquer</option>{[2, 3, 4, 5].map(n => <option key={n} value={n}>P{n}</option>)}</select></label>
+        <label title="Compara com a mediana de 7 dias dos anúncios iguais (espécie, potência, shiny e moeda) que o PokéHub já viu; precisa de 3+ anúncios">Abaixo da mediana <select value={form.abaixoMediana} onChange={event => setForm({...form, abaixoMediana: event.target.value})}><option value="">Não usar</option>{[10, 20, 30, 40, 50].map(n => <option key={n} value={n}>{n}%+</option>)}</select></label>
         <label className="ma-check"><input type="checkbox" checked={form.soShiny} onChange={event => setForm({...form, soShiny: event.target.checked})}/>✨ Só shiny</label>
         <div className="ma-btns"><button type="button" onClick={() => { setForm(null); setError(''); }}>Cancelar</button><button className="primary" type="submit" disabled={busy}><Icon d={icons.check}/>Salvar alerta</button></div>
       </form>

@@ -10,6 +10,8 @@ import { createMarketReader } from './market-read';
 import { createMarketBadges } from './market-badges';
 import { createFichaReview } from './ficha-review';
 import { colecao, createPvp } from './pvp';
+import { createAgenda } from './agenda';
+import { createPriceStore } from './price-history';
 import { createIvBook } from '../domain/market-ivs';
 import { createDeadlines } from './deadlines';
 import { createStockWatch } from './stock-watch';
@@ -275,13 +277,14 @@ const sprites = async (looks: number[]) => {
   if (!response.ok) throw new Error();
   return readJsonBounded(response); // corpo lido em fluxo, no máximo 64 KB (mesmo sem content-length)
 };
-// PvP: tracker público do jogo (meta, ladder, mensal), mesma regra dos retratos (sessão padrão, sem cookies); ver pvp.ts.
+// PvP: tracker público do jogo (meta, ladder, mensal, jogador, pokemon, golpes, guilds, guerra), mesma regra dos retratos (sessão padrão, sem cookies); ver pvp.ts.
 const pvp = createPvp(async (path: string) => {
   const response = await net.fetch(`https://pokeidle.io/tracker/api/${path}`,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)});
-  if (!response.ok) throw new Error();
+  if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw new Error(String(response.status)); } // 404 = nick sem partidas
   return readJsonBounded(response,512 * 1024); // o mensal traz as 2.000 posições (~120 KB)
 });
 const ivBook = createIvBook(); // IVs das fichas de anúncio que o usuário abriu no RMT (ver market-ivs.ts)
+let prices: ReturnType<typeof createPriceStore> | null = null; // histórico local de preços do RMT (criado com o userData, ver price-history.ts)
 const appIndex = join(__dirname,'../../dist/index.html'), appUrl = pathToFileURL(appIndex).href; // a única página que pode chamar o IPC
 const trusted = (event: IpcMainInvokeEvent) => Boolean(window && !window.isDestroyed() && event.sender === window.webContents && event.senderFrame && event.senderFrame === window.webContents.mainFrame && isAppFrameUrl(event.senderFrame.url,appUrl));
 const accountLock = createAccountLock(); // uma ação por conta: leitura do Market e Loja não se sobrepõem
@@ -679,6 +682,12 @@ if (primary) app.whenReady().then(() => {
     enabled:() => preferences.getDeadlineNotify(), lite:() => perf.lite, file:join(app.getPath('userData'),'prazos-avisados.json'), notify:notifyPc, emit:all => { if (!window.isDestroyed()) window.webContents.send('deadlines:changed',all); }});
   deadlines.start();
   app.on('before-quit', () => deadlines.stop());
+  // Agenda fixa do jogo (guerra, raid, showdown, reset da ladder, campeonatos): aviso 1 h antes dos eventos escolhidos (ver agenda.ts).
+  const agenda = createAgenda({file:join(app.getPath('userData'),'agenda.json'), notify:notifyPc});
+  agenda.start();
+  app.on('before-quit', () => agenda.stop());
+  ipcMain.handle('agenda:get', event => invoke(event, () => agenda.get()));
+  ipcMain.handle('agenda:set', (event,value: unknown) => invoke(event, () => agenda.set(value)));
   ipcMain.handle('deadlines:get', event => invoke(event, () => deadlines.all()));
   ipcMain.handle('deadlines:refresh', event => invoke(event, () => { deadlines.refresh(); }));
   ipcMain.handle('deadlines:notify', event => invoke(event, () => preferences.getDeadlineNotify()));
@@ -717,14 +726,16 @@ if (primary) app.whenReady().then(() => {
   ipcMain.handle('market:scan', async (event,id: unknown) => {
     if (!trusted(event)) return {ok:false,error:MARKET_UNAVAILABLE};
     const result = await scanFor(id);
-    if (result.ok && typeof id === 'string') remoteApi.feed(id,result.data);
+    if (result.ok && typeof id === 'string') { remoteApi.feed(id,result.data); prices?.add(result.data.listings); }
     return result;
   });
   // Market, Loja e Capturas só leem/clicam no DOM: rodam no mundo isolado (999), sem acesso aos globais da página.
   const marketTarget = (profileId: string) => { const contents = readable(profileId); return contents ? {url:contents.getURL(), run:(script: string) => contents.executeJavaScriptInIsolatedWorld(999,[{code:script}])} : null; };
-  const marketReader = createMarketReader({known:() => store.list().map(profile => profile.id), target:marketTarget, lock:accountLock, emit:progress => { if (progress.scan) remoteApi.feed(progress.profileId,progress.scan); if (!window.isDestroyed()) window.webContents.send('market:progress',progress); }});
+  const marketReader = createMarketReader({known:() => store.list().map(profile => profile.id), target:marketTarget, lock:accountLock, emit:progress => { if (progress.scan) { remoteApi.feed(progress.profileId,progress.scan); prices?.add(progress.scan.listings); } if (!window.isDestroyed()) window.webContents.send('market:progress',progress); }});
   // Selos de custo-benefício nos cards do RMT (ver market-badges.ts): ligados por padrão, desligáveis na aba Mercado.
   // Alertas do RMT: avisos recentes só em memória (últimos 30); a notificação do sistema sai uma vez por anúncio e alerta.
+  prices = createPriceStore(join(app.getPath('userData'),'precos-rmt.json'));
+  app.on('before-quit', () => prices?.save());
   const alertHits: MarketAlertHit[] = [];
   const coinName = (currency: string | null) => currency === 'orb' ? 'Gemas' : currency === 'gold' ? 'Coins' : '';
   const onAlertHits = (hits: MarketAlertHit[]) => {
@@ -746,13 +757,13 @@ if (primary) app.whenReady().then(() => {
   };
   const alertToast = createAlertToast(() => window.isDestroyed() ? null : window, () => { showWindow(); if (!window.isDestroyed()) window.webContents.send('market:openAlerts'); }, TOP_BAR);
   app.on('before-quit', () => alertToast.dispose());
-  const marketBadges = createMarketBadges({known:() => store.list().map(profile => profile.id), target:marketTarget, enabled:() => preferences.getMarketBadges(), lite:() => perf.lite, visible:() => !window.isDestroyed() && window.isVisible() && !window.isMinimized(), alerts:() => preferences.listMarketAlerts(), onHit:onAlertHits, enrich:list => ivBook.enrich(list)});
+  const marketBadges = createMarketBadges({known:() => store.list().map(profile => profile.id), target:marketTarget, enabled:() => preferences.getMarketBadges(), lite:() => perf.lite, visible:() => !window.isDestroyed() && window.isVisible() && !window.isMinimized(), alerts:() => preferences.listMarketAlerts(), onHit:onAlertHits, enrich:list => prices ? prices.enrich(ivBook.enrich(list)) : ivBook.enrich(list), onScan:list => prices?.add(list)});
   const alertsInfo = () => ({alerts:preferences.listMarketAlerts(), hits:alertHits.slice()});
   ipcMain.handle('market:alerts', event => invoke(event, alertsInfo));
   ipcMain.handle('market:saveAlert', (event,id: unknown,input: unknown) => {
     if (!trusted(event)) return {ok:false,error:'Origem não autorizada.'};
     try { preferences.saveMarketAlert(typeof id === 'string' && id ? id : randomUUID(),input); marketBadges.refresh(); return {ok:true,data:alertsInfo()}; }
-    catch (error) { const msg = (error as Error).message; return {ok:false,error:msg === 'Limite de alertas' ? 'O limite é de 20 alertas. Remova algum antes.' : msg === 'Preço exige a moeda' ? 'Para usar preço máximo, escolha a moeda (Gemas ou Coins).' : msg === 'Alerta vazio' ? 'Defina pelo menos um critério: nome, preço, nota, potência ou shiny.' : 'Alerta inválido. Confira os campos.'}; }
+    catch (error) { const msg = (error as Error).message; return {ok:false,error:msg === 'Limite de alertas' ? 'O limite é de 20 alertas. Remova algum antes.' : msg === 'Preço exige a moeda' ? 'Para usar preço máximo, escolha a moeda (Gemas ou Coins).' : msg === 'Alerta vazio' ? 'Defina pelo menos um critério: nome, preço, nota, potência, shiny ou abaixo da mediana.' : 'Alerta inválido. Confira os campos.'}; }
   });
   ipcMain.handle('market:testToast', event => invoke(event, () => { alertToast.show([{conta:'Teste', cor:'#ba5ad1', nome:'Venusaur', detalhe:'Nv 61 · P4 · Nota 7,8', preco:'13.000 Coins', moeda:'gold', shiny:false}]); }));
   ipcMain.handle('market:removeAlert', (event,id: unknown) => invoke(event, () => { preferences.removeMarketAlert(id); marketBadges.refresh(); return alertsInfo(); }));
@@ -763,8 +774,13 @@ if (primary) app.whenReady().then(() => {
     meta:() => pvp.fichaMeta(), onCapture:(_id,raw) => { if (ivBook.add(raw)) marketBadges.refresh(); }});
   fichaReview.start();
   ipcMain.handle('market:fichas', event => invoke(event, () => ivBook.all()));
+  ipcMain.handle('market:medianas', (event,keys: unknown) => invoke(event, () => prices?.medianas(keys) ?? {}));
   ipcMain.handle('pvp:meta', async (event,faixa: unknown) => trusted(event) ? pvp.meta(faixa) : {ok:false,error:'Origem não autorizada.'});
   ipcMain.handle('pvp:ranking', async (event,nick: unknown) => trusted(event) ? pvp.ranking(nick) : {ok:false,error:'Origem não autorizada.'});
+  ipcMain.handle('pvp:jogador', async (event,nick: unknown) => trusted(event) ? pvp.jogador(nick) : {ok:false,error:'Origem não autorizada.'});
+  ipcMain.handle('pvp:pokemon', async (event,id: unknown) => trusted(event) ? pvp.pokemon(id) : {ok:false,error:'Origem não autorizada.'});
+  ipcMain.handle('pvp:golpes', async (event,faixa: unknown) => trusted(event) ? pvp.golpes(faixa) : {ok:false,error:'Origem não autorizada.'});
+  ipcMain.handle('pvp:guild', async event => trusted(event) ? pvp.guild() : {ok:false,error:'Origem não autorizada.'});
   ipcMain.handle('pvp:colecao', async (event,id: unknown) => trusted(event) ? colecao(id, store.list().map(profile => profile.id), huntTarget) : {ok:false,error:'Origem não autorizada.'});
   window.on('show', () => fichaReview.refresh()); window.on('restore', () => fichaReview.refresh());
   app.on('before-quit', () => fichaReview.stop());

@@ -7,6 +7,8 @@ export interface MarketListing {
   smart: {label: SmartLabel; pct: number | null; market: number | null} | null;
   /** IVs e notas (0–100) lidos da ficha do anúncio quando o USUÁRIO a abriu no RMT; ausente = ficha nunca aberta */
   ficha?: FichaResumo | null;
+  /** mediana de 7 dias dos anúncios desta espécie/potência/shiny/moeda vistos pelo PokéHub (ver market-history.ts) */
+  hist?: {mediana: number; n: number} | null;
 }
 export interface FichaResumo { caca: number; pvp: number; ivTotal: number | null; ivs: Record<'hp' | 'atk' | 'def' | 'spAtk' | 'spDef' | 'spd', number | null> }
 /** `page`/`pages` vêm do rodapé "X de N" da vitrine; `query` é o texto da busca (vazio = sem busca). */
@@ -20,6 +22,20 @@ export interface DealOptions {
   alvo?: 'caca' | 'pvp';
 }
 export interface Deal { listing: MarketListing; score: number; reasons: string[] }
+
+// ---- venda no RMT (guia de comissão do pokeidle.blog.br, conferido com a wiki do jogo em 30/11/2026) ----
+/** Quem paga é o vendedor. Pokémon em Gemas: 13% até 500, 10% de 500 a 5.000 e 7,5% acima (por faixa); em Coins: 15%. */
+export function comissao(price: number, currency: MarketCurrency | null): number | null {
+  if (!(price > 0) || currency === null) return null;
+  if (currency === 'gold') return price * 0.15;
+  let c = 0, de = 0;
+  for (const [ate, taxa] of [[500, 0.13], [5000, 0.10], [Infinity, 0.075]] as const) { if (price > de) c += (Math.min(price, ate) - de) * taxa; de = ate; }
+  return c;
+}
+/** Vitrine de Pokémon anunciado: 100.000 Coins por dia, pagos à vista. */
+export const VITRINE_COINS_DIA = 100_000;
+/** Câmbio do saque (US$ por Gema), o mesmo `usdtPorGema` do ranking mensal do tracker (2026-11). shortcut: fixo; ler do tracker se mudar. */
+export const GEMA_USD = 0.009;
 
 const SUFFIX: Record<string, number> = {k: 1e3, m: 1e6, b: 1e9};
 /** Número em formato pt-BR: "1,5 M", "12.345", "7,600" (=7,6), "350k". Retorna null se não der para ler. */
@@ -49,8 +65,9 @@ const WEIGHTS: Record<MarketFocus, [number, number, number]> = {equilibrado: [.5
 // Qualidade q = 0,9 · (Σ peso·componente / Σ peso dos componentes presentes) + 0,1 se shiny.
 const Q = {nota: .5, potencia: .25, level: .15, shiny: .1, ficha: .6}; // ficha lida (IVs reais) pesa mais que a nota do jogo
 
-/** Desconto em % (positivo = abaixo do mercado) a partir do selo da Smart Market, ou null. */
-const discount = (l: MarketListing): number | null => l.smart && l.smart.pct !== null && Number.isFinite(l.smart.pct) ? -l.smart.pct : null;
+/** Desconto em % (positivo = abaixo do mercado): selo da Smart Market ou, sem ele, a mediana de 7 dias do histórico local. */
+const discount = (l: MarketListing): number | null => l.smart && l.smart.pct !== null && Number.isFinite(l.smart.pct) ? -l.smart.pct
+  : !l.smart && l.hist && l.hist.mediana > 0 ? (1 - l.price / l.hist.mediana) * 100 : null;
 
 const fichaNota = (l: MarketListing, alvo: 'caca' | 'pvp') => l.ficha ? (alvo === 'pvp' ? l.ficha.pvp : l.ficha.caca) : null;
 function rankGroup(group: MarketListing[], focus: MarketFocus, alvo: 'caca' | 'pvp' = 'caca'): Deal[] {
@@ -81,7 +98,8 @@ function rankGroup(group: MarketListing[], focus: MarketFocus, alvo: 'caca' | 'p
     const reasons: string[] = [];
     if (d !== null) {
       const a = Math.abs(d), text = fmt(a, a % 1 ? 1 : 0);
-      reasons.push(a < .5 ? 'No preço de mercado (Smart Market)' : d > 0 ? `${text}% abaixo do mercado (Smart Market)` : `${text}% acima do mercado (Smart Market)`);
+      const fonte = l.smart ? 'Smart Market' : `mediana de 7 dias, ${l.hist!.n} anúncios`;
+      reasons.push(a < .5 ? `No preço de mercado (${fonte})` : d > 0 ? `${text}% abaixo do mercado (${fonte})` : `${text}% acima do mercado (${fonte})`);
     } else if (l.smart) reasons.push(l.smart.label === 'desconto' ? 'Abaixo do mercado (Smart Market)' : l.smart.label === 'acima' ? 'Acima do mercado (Smart Market)' : 'No preço de mercado (Smart Market)');
     if (l.nota !== null) {
       const above = notes.filter(n => n > l.nota!).length / notes.length;

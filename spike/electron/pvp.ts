@@ -5,9 +5,12 @@
  */
 import { fichaMeta, isFaixa, sanitizeLadder, sanitizeMensal, sanitizeMeta, cortes, type Colecao, type FaixaPvp, type Ladder, type Meta, type Mensal, type MeuPokemon, type RankingResumo } from '../domain/pvp';
 import type { FichaMeta } from '../domain/ficha-review';
+import { DIA_RE, nickOk, sanitizeGolpes, sanitizeGuerra, sanitizeGuilds, sanitizeJogador, sanitizePokemon, type Golpe, type Guerra, type Guilds, type Jogador, type PokemonDetalhe } from '../domain/pvp-tracker';
 import { atGame, isRecord, text, timed, whole, type HuntTarget } from './hunt-snapshot';
 
 export const PVP_TTL_MS = 15 * 60_000;
+/** Dados do próprio jogador mudam a cada partida: cache curto (o tracker manda max-age=20). */
+export const JOGADOR_TTL_MS = 2 * 60_000;
 const META_PAGES = 5; // 40 espécies por página: as 200 mais usadas cobrem o que importa
 const LADDER_PAGES = [0, 1, 9, 39]; // 50 por página: posições 1–50, 100, 500 e 2.000
 const RETRY_MS = 5 * 60_000;
@@ -21,12 +24,12 @@ export function createPvp(fetchJson: (path: string) => Promise<unknown>, now: ()
   let failedAt = -Infinity;
   let queue: Promise<unknown> = Promise.resolve();
   /** Um pedido por vez ao servidor do jogo; cache por caminho. */
-  const get = <T>(key: string, load: () => Promise<T>): Promise<T> => {
+  const get = <T>(key: string, load: () => Promise<T>, ttl = PVP_TTL_MS): Promise<T> => {
     const hit = cache.get(key);
-    if (hit && now() - hit.at < PVP_TTL_MS) return Promise.resolve(hit.data as T);
+    if (hit && now() - hit.at < ttl) return Promise.resolve(hit.data as T);
     const running = pending.get(key);
     if (running) return running as Promise<T>;
-    const work = queue.then(load, load).then(data => { cache.set(key, {at: now(), data}); return data; }).finally(() => pending.delete(key));
+    const work = queue.then(load, load).then(data => { if (cache.size >= 300) cache.clear(); /* nicks e espécies variados: não cresce sem limite */ cache.set(key, {at: now(), data}); return data; }).finally(() => pending.delete(key));
     queue = work.catch(() => undefined);
     pending.set(key, work);
     return work;
@@ -52,7 +55,38 @@ export function createPvp(fetchJson: (path: string) => Promise<unknown>, now: ()
     }
     return {...pages[0]!, linhas: pages.flatMap(p => p.linhas)};
   });
+  const naoAchou = (e: unknown) => e instanceof Error && e.message === '404';
+  const jogador = (nick: string) => get(`jogador:${nick.toLowerCase()}`, async (): Promise<Jogador | null> => {
+    try { const j = sanitizeJogador(await fetchJson(`jogador?nick=${encodeURIComponent(nick)}`)); if (!j) throw new Error('jogador'); return j; }
+    catch (e) { if (naoAchou(e)) return null; throw e; }
+  }, JOGADOR_TTL_MS);
+  const ok = async <T>(work: () => Promise<T>): Promise<PvpResult<T>> => { try { return {ok: true, data: await work()}; } catch { return {ok: false, error: PVP_UNAVAILABLE}; } };
   return {
+    /** Rank, temporadas, últimas partidas e counters do nick (null = nick sem partidas no tracker). */
+    jogador(nick: unknown): Promise<PvpResult<Jogador | null>> {
+      if (!nickOk(nick)) return Promise.resolve({ok: false, error: 'Nick inválido.'});
+      return ok(() => jogador(nick.trim()));
+    },
+    /** Quem vence e quem perde para uma espécie (todas as faixas). */
+    pokemon(id: unknown): Promise<PvpResult<PokemonDetalhe>> {
+      if (typeof id !== 'number' || !Number.isInteger(id) || id < 1 || id > 1e7) return Promise.resolve({ok: false, error: 'Espécie inválida.'});
+      return ok(() => get(`pokemon:${id}`, async () => { const d = sanitizePokemon(await fetchJson(`pokemon?id=${id}`)); if (!d) throw new Error('pokemon'); return d; }));
+    },
+    /** Golpes mais usados no ranqueado da faixa. */
+    golpes(faixa: unknown): Promise<PvpResult<Golpe[]>> {
+      if (!isFaixa(faixa)) return Promise.resolve({ok: false, error: 'Faixa inválida.'});
+      return ok(() => get(`golpes:${faixa}`, async () => { const g = sanitizeGolpes(await fetchJson(`golpes?faixa=${faixa}`)); if (!g) throw new Error('golpes'); return g; }));
+    },
+    /** Ranking de guilds, últimas guerras e o detalhe da guerra mais recente. */
+    guild(): Promise<PvpResult<{guilds: Guilds; guerra: Guerra | null}>> {
+      return ok(() => get('guild', async () => {
+        const guilds = sanitizeGuilds(await fetchJson('guilds'));
+        if (!guilds) throw new Error('guilds');
+        const dia = guilds.guerras[0]?.dia;
+        const guerra = dia && DIA_RE.test(dia) ? sanitizeGuerra(await fetchJson(`guerra?dia=${dia}`).catch(() => null)) : null;
+        return {guilds, guerra};
+      }));
+    },
     async meta(faixa: unknown): Promise<PvpResult<Meta>> {
       if (!isFaixa(faixa)) return {ok: false, error: 'Faixa inválida.'};
       try { return {ok: true, data: await meta(faixa)}; } catch { return {ok: false, error: PVP_UNAVAILABLE}; }

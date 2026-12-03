@@ -12,6 +12,8 @@ export interface MarketAlert {
   notaMin: number | null;
   potenciaMin: number | null;
   soShiny: boolean;
+  /** % abaixo da mediana de 7 dias do histórico local (5–90); exige 3+ anúncios no histórico */
+  abaixoMediana?: number | null;
   ativo: boolean;
 }
 export type MarketAlertInput = Omit<MarketAlert, 'id' | 'ativo'> & {ativo?: boolean};
@@ -25,7 +27,7 @@ const numOrNull = (value: unknown, min: number, max: number): number | null => {
   if (!Number.isFinite(n) || n < min || n > max) throw new Error('Alerta inválido');
   return n;
 };
-/** Valida o que vem da interface. Precisa de pelo menos um critério (nome, preço, nota, potência ou shiny). */
+/** Valida o que vem da interface. Precisa de pelo menos um critério (nome, preço, nota, potência, shiny ou abaixo da mediana). */
 export function sanitizeAlert(raw: unknown, id: string): MarketAlert {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Alerta inválido');
   const r = raw as Record<string, unknown>;
@@ -36,9 +38,10 @@ export function sanitizeAlert(raw: unknown, id: string): MarketAlert {
     id, nome, moeda, precoMax: numOrNull(r.precoMax, 1, 1e15), notaMin: numOrNull(r.notaMin, 0, 10),
     potenciaMin: r.potenciaMin === null || r.potenciaMin === undefined || r.potenciaMin === '' ? null : Math.round(numOrNull(r.potenciaMin, 1, 5)!),
     soShiny: r.soShiny === true, ativo: r.ativo !== false,
+    abaixoMediana: r.abaixoMediana === null || r.abaixoMediana === undefined || r.abaixoMediana === '' ? null : Math.round(numOrNull(r.abaixoMediana, 5, 90)!),
   };
   if (alert.precoMax !== null && alert.moeda === null) throw new Error('Preço exige a moeda'); // Gemas e Coins não se comparam
-  if (!alert.nome && alert.precoMax === null && alert.notaMin === null && alert.potenciaMin === null && !alert.soShiny) throw new Error('Alerta vazio');
+  if (!alert.nome && alert.precoMax === null && alert.notaMin === null && alert.potenciaMin === null && !alert.soShiny && alert.abaixoMediana === null) throw new Error('Alerta vazio');
   return alert;
 }
 /** O anúncio casa com o alerta? Critério ausente no anúncio (ex.: nota não lida) não casa quando o alerta exige. */
@@ -50,18 +53,20 @@ export function matches(alert: MarketAlert, listing: MarketListing): boolean {
   if (alert.notaMin !== null && (listing.nota === null || listing.nota < alert.notaMin)) return false;
   if (alert.potenciaMin !== null && (listing.potencia === null || listing.potencia < alert.potenciaMin)) return false;
   if (alert.soShiny && !listing.shiny) return false;
+  if (alert.abaixoMediana && (!listing.hist || listing.price > listing.hist.mediana * (1 - alert.abaixoMediana / 100))) return false;
   return true;
 }
 /** Chave de "já avisei": o mesmo anúncio não avisa duas vezes pelo mesmo alerta. */
 export const hitKey = (alert: MarketAlert, listing: MarketListing) => `${alert.id}|${listingKey(listing)}`;
 /** Texto curto do alerta (lista da interface e notificação). */
-export function alertLabel(alert: Pick<MarketAlert, 'nome' | 'moeda' | 'precoMax' | 'notaMin' | 'potenciaMin' | 'soShiny'>): string {
+export function alertLabel(alert: Pick<MarketAlert, 'nome' | 'moeda' | 'precoMax' | 'notaMin' | 'potenciaMin' | 'soShiny' | 'abaixoMediana'>): string {
   const coin = alert.moeda === 'orb' ? ' Gemas' : alert.moeda === 'gold' ? ' Coins' : '';
   const parts = [
     alert.nome ? alert.nome.replace(/(^|\s)\p{L}/gu, s => s.toUpperCase()) : 'Qualquer Pokémon',
     alert.soShiny ? 'shiny' : '',
     alert.potenciaMin !== null ? `P${alert.potenciaMin}+` : '',
     alert.notaMin !== null ? `nota ≥ ${alert.notaMin.toLocaleString('pt-BR')}` : '',
+    alert.abaixoMediana ? `${alert.abaixoMediana}% abaixo da mediana` : '',
     alert.precoMax !== null ? `até ${alert.precoMax.toLocaleString('pt-BR')}${coin}` : coin.trim() ? `em${coin}` : '',
   ];
   return parts.filter(Boolean).join(' · ');

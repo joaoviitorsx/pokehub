@@ -25,8 +25,10 @@ export interface BadgeDeps {
   visible: () => boolean;
   alerts?: () => MarketAlert[];
   onHit?: (hits: MarketAlertHit[]) => void;
-  /** IVs das fichas de anúncio já abertas pelo usuário (ver market-ivs.ts) */
+  /** IVs das fichas abertas pelo usuário (market-ivs.ts) e mediana de 7 dias (market-history.ts); vale para selos e alertas */
   enrich?: (listings: readonly MarketListing[]) => MarketListing[];
+  /** cada vitrine lida (alimenta o histórico local de preços) */
+  onScan?: (listings: readonly MarketListing[]) => void;
 }
 export function createMarketBadges(deps: BadgeDeps) {
   const accs = new Map<string, MarketAccumulator>();
@@ -54,10 +56,13 @@ export function createMarketBadges(deps: BadgeDeps) {
     closedSince.delete(id);
     const now = Date.now(), acc = accumulate(accs.get(id) ?? null,sessionKey(id,scan.query),scan,now);
     accs.set(id,acc);
+    deps.onScan?.(scan.listings);
+    const enrich = deps.enrich ?? ((list: readonly MarketListing[]) => [...list]);
+    const listings = enrich(scan.listings);
     const alerted = (listing: MarketListing) => alerts.some(alert => matches(alert,listing));
     if (alerts.length) {
       const hits: MarketAlertHit[] = [];
-      for (const listing of scan.listings) for (const alert of alerts) {
+      for (const listing of listings) for (const alert of alerts) {
         if (!matches(alert,listing)) continue;
         const key = hitKey(alert,listing);
         if (!fresh(key,now)) continue;
@@ -67,8 +72,7 @@ export function createMarketBadges(deps: BadgeDeps) {
       prune(now);
       if (hits.length) deps.onHit?.(hits);
     }
-    const enrich = deps.enrich ?? ((list: readonly MarketListing[]) => [...list]);
-    if (badges) { await timed(target.run(badgeScript(badgesFor({...scan, listings:enrich(scan.listings)},enrich(accumulated(acc,now)),alerted),true)),SCRIPT_TIMEOUT_MS).catch(() => undefined); applied.add(id); }
+    if (badges) { await timed(target.run(badgeScript(badgesFor({...scan, listings},enrich(accumulated(acc,now)),alerted),true)),SCRIPT_TIMEOUT_MS).catch(() => undefined); applied.add(id); }
     else if (applied.has(id)) { await timed(target.run(badgeScript([],false)),SCRIPT_TIMEOUT_MS).catch(() => undefined); applied.delete(id); }
   }
   async function tick() {
